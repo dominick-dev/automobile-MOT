@@ -99,7 +99,7 @@ void FrameAssembler::push(SensorMessage msg)
     }
 }
 
-std::optional<Frame> FrameAssembler::pop_ready()
+std::optional<RawFrame> FrameAssembler::pop_ready()
 {
     if (!frame_queue_.empty())
     {
@@ -156,7 +156,7 @@ void FrameAssembler::release(const std::int64_t t0)
             std::vector<EgoState> egos = create_egos(window_end, t0);
 
             // add new frame to frame_queue_
-            frame_queue_.push_back(Frame{
+            frame_queue_.push_back(RawFrame{
                 .frame_idx = k_,
                 .frame_time = us_to_s(window_start + (kFrameWindowSizeUs / 2), t0),
                 .detections = std::move(dets),
