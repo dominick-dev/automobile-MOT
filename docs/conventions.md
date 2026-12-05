@@ -23,6 +23,7 @@ frame), this file is correct.
 | Frames          | Fixed 75 ms bins from t = 0                                       |
 | Pose boundary   | A frame is processed only if its whole window has odometry coverage |
 | Input           | Replayed in timestamp order as sensor scans and odometry samples; a frame is released once odometry reaches its end |
+| Static/moving   | Moving if \|`vr_comp`\| > 0.3 m/s; static detections are dropped    |
 
 ## Two frames, two jobs
 
@@ -152,8 +153,8 @@ test oracle.
 Where the ego's line-of-sight speed exceeds 1 m/s, 98% of static-labeled
 points have raw `vr` of the expected sign. The remaining 2% are points labeled
 static whose Doppler indicates motion above 1 m/s, most likely mislabels or
-multipath reflections. Consequence for clutter filtering: a Doppler-based
-static/moving split will misclassify about 2% of static returns as moving.
+multipath reflections. This sign test understates how many static points a
+Doppler threshold lets through; see "Static/moving split".
 
 ## Timing
 
@@ -316,6 +317,39 @@ sight by `vr_compensated × (t_frame − t_detection)`. That removes the radial
 part of the spread, which dominates for objects ahead or behind; only the
 tangential part remains. Deferred until clustering is measured without it.
 
+## Static/moving split
+
+A detection counts as moving if |`vr_comp`| > 0.3 m/s. Everything else is
+dropped before clustering.
+
+The number comes from the ground-truth labels on all 155 sequences. Labels are
+only used offline to pick it, the pipeline never sees them.
+
+| τ (m/s) | Static points kept | Vehicles lost | Pedestrians lost |
+|---------|--------------------|---------------|------------------|
+| 0.1     | 23%                | 0.4%          | 2%               |
+| 0.3     | 7%                 | 1.2%          | 7%               |
+| 1.0     | 4%                 | 4.5%          | 38%              |
+
+"Lost" means an object has no detection above τ in a 75 ms frame.
+
+0.3 sits just above the noise on static points. With the ego moving, 90% of
+them read under 0.3 m/s. Go lower and static leakage climbs fast. Go higher
+and it barely improves, while slow movers, mostly pedestrians, start to
+disappear.
+
+The threshold is fixed. Leakage jumps from 2% with the ego stopped to 7–10%
+once it moves, but it doesn't keep growing with speed, and range and azimuth
+show no clear trend. Scaling τ by any of them doesn't help.
+
+Most of what leaks through can't be fixed here. With the ego above 5 m/s,
+about 5% of static points read above 1.5 m/s, some as high as ±30 m/s, so no
+Doppler threshold removes them. After the split, false movers outnumber real
+ones a bit more than 2 to 1. They are mostly isolated, though: in a sample of
+moving-ego sequences, about a quarter had two or more kept neighbors within
+2.5 m, against 88% of real movers. The clustering's minimum-points rule is what
+cleans them up.
+
 ## Latency
 
 Batching into 75 ms frames means a frame can be processed only after its
@@ -343,9 +377,10 @@ processing each sensor scan as it arrives with asynchronous filter updates.
 - **Stationary-ego sequences.** 39 sequences never exceed 2 m/s of ego speed.
   They exercise tracking with a stationary ego but not ego-motion handling.
   Regression sets should include both kinds deliberately.
-- **Label noise.** About 2% of static-labeled points have Doppler
-  inconsistent with a static object (see "Radial velocity and ego-motion
-  compensation"). Evaluation should expect it.
+- **Static points with moving Doppler.** About 2% of static-labeled points
+  have raw `vr` of the wrong sign, and with the ego above 5 m/s about 5% read
+  above 1.5 m/s after compensation. Mislabels or multipath, evaluation should
+  expect them (see "Static/moving split").
 - **Missing sequences.** Sequences 5 and 68 are absent locally. Confirm
   against the dataset's published sequence count.
 
