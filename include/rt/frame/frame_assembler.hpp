@@ -15,13 +15,13 @@ class FrameAssembler
   public:
     void push(rt::SensorMessage msg);
     [[nodiscard]]
-    std::optional<Frame> pop_ready();
+    std::optional<RawFrame> pop_ready();
     [[nodiscard]]
     std::int64_t dropped_frames() const;
 
   private:
     // queue of frames that are ready to be released
-    std::deque<Frame> frame_queue_;
+    std::deque<RawFrame> frame_queue_;
     // index of next frame to release
     std::int64_t k_{};
     // starting time (time of first scan timestamp, in us)
@@ -36,7 +36,7 @@ class FrameAssembler
     void release(std::int64_t t0);
 
     [[nodiscard]]
-    std::vector<Detection> create_dets(std::int64_t window_end, std::int64_t t0);
+    std::vector<RawDetection> create_dets(std::int64_t window_end, std::int64_t t0);
     [[nodiscard]]
     std::vector<EgoState> create_egos(std::int64_t window_end, std::int64_t t0) const;
     void discard(std::int64_t window_end);

@@ -6,6 +6,7 @@
  */
 
 #include "rt/frame/frame_assembler.hpp"
+#include "rt/geometry/geometry.hpp"
 #include "rt/io/loader.hpp"
 #include "rt/types.hpp"
 
@@ -106,10 +107,9 @@ int run(int argc, char** argv)
     while (auto curr_msg = source.next())
     {
         assembler.push(std::move(*curr_msg));
-        while (auto frame = assembler.pop_ready())
+        while (auto raw_frame = assembler.pop_ready())
         {
-            std::cout << "frame info: " << frame.value().ego_states.size() << "\n";
-            //   process frame
+            const rt::SeqFrame seq_frame = rt::process_geometry(*raw_frame, sensors);
         }
     }
 
@@ -120,7 +120,6 @@ int run(int argc, char** argv)
 
 } // namespace
 
-// the loader and assembler throw on bad data; report it instead of terminating
 int main(int argc, char** argv)
 {
     try

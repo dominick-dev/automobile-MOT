@@ -23,9 +23,9 @@ double us_to_s(std::int64_t t_us, std::int64_t t0)
 }
 
 [[nodiscard]]
-rt::Detection meas_to_det(const rt::Measurement& meas, std::int64_t t0)
+rt::RawDetection meas_to_det(const rt::Measurement& meas, std::int64_t t0)
 {
-    return rt::Detection{
+    return rt::RawDetection{
         .t_s = us_to_s(meas.t_us, t0),
         .sensor_id = meas.sensor_id,
         .range_sc = meas.range_sc,
@@ -147,7 +147,7 @@ void FrameAssembler::release(const std::int64_t t0)
         else
         {
             // create detections for new frame
-            std::vector<Detection> dets = create_dets(window_end, t0);
+            std::vector<RawDetection> dets = create_dets(window_end, t0);
 
             // keep the latest sample <= window start, drop all else
             trim_odo(window_start);
@@ -170,10 +170,10 @@ void FrameAssembler::release(const std::int64_t t0)
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-std::vector<Detection> FrameAssembler::create_dets(std::int64_t window_end, std::int64_t t0)
+std::vector<RawDetection> FrameAssembler::create_dets(std::int64_t window_end, std::int64_t t0)
 
 {
-    std::vector<Detection> dets{};
+    std::vector<RawDetection> dets{};
     while (!scan_buff_.empty() && scan_buff_.front().t_us < window_end)
     {
         const Scan& curr_scan = scan_buff_.front();
