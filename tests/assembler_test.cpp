@@ -39,9 +39,9 @@ class FrameAssemblerTest : public ::testing::Test
     }
 
     // Pop until empty.
-    std::vector<rt::Frame> drain()
+    std::vector<rt::RawFrame> drain()
     {
-        std::vector<rt::Frame> frames;
+        std::vector<rt::RawFrame> frames;
         while (auto f = fa.pop_ready())
         {
             frames.push_back(std::move(*f));
