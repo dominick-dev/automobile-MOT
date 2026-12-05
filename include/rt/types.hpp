@@ -55,7 +55,7 @@ using SensorArray = std::array<rt::SensorMount, kMaxSensors>; // sensor id i is 
 /* FrameAssembler Types */
 inline constexpr int64_t kFrameWindowSizeUs = 75'000; // 75,000 us == 75 ms
 
-struct Detection
+struct RawDetection
 {
     double t_s{};             // time of collection, seconds
     std::uint8_t sensor_id{}; // sensor that collected measurement
@@ -75,12 +75,33 @@ struct EgoState
     double yaw_rate{}; // CCW (+), rad/s
 };
 
-struct Frame
+struct RawFrame
 {
-    std::int64_t frame_idx{};          // frame counter, zero indexed
-    double frame_time{};               // overall frame time, seconds
-    std::vector<Detection> detections; // detections in frame
-    std::vector<EgoState> ego_states;  // odo samples in frame
+    std::int64_t frame_idx{};             // frame counter, zero indexed
+    double frame_time{};                  // overall frame time, seconds
+    std::vector<RawDetection> detections; // detections in frame
+    std::vector<EgoState> ego_states;     // odo samples in frame
+};
+
+/* Geometry Types */
+struct SeqDetection
+{
+    double t_s{};             // time of collection, seconds
+    std::uint8_t sensor_id{}; // sensor that collected measurement
+    double x_seq{};           // x pos in sequence frame, meters
+    double y_seq{};           // y pos in sequence frame, meters
+    double range{};           // radial distance from sensor to detection, meters
+    double bearing_seq{};     // line of sight angle in sequence frame
+    double rcs{};             // dBsm
+    double vr_comp{};         // compensated radial velocity, m/s, (-) means approaching
+};
+
+struct SeqFrame
+{
+    std::int64_t frame_idx{};             // frame counter, zero indexed
+    double frame_time{};                  // overall frame time, seconds
+    EgoState ego_state;                   // frame's ego_state at frame time
+    std::vector<SeqDetection> detections; // detections in frame
 };
 
 } // namespace rt
