@@ -1,3 +1,6 @@
+// Frame assembly: bins scans into fixed 75 ms frames and releases each one, with the odometry
+// that brackets it, once odometry has passed its end. Frames without full coverage are dropped.
+
 #include "rt/frame/frame_assembler.hpp"
 #include "rt/types.hpp"
 
