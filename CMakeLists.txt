@@ -39,6 +39,7 @@ add_library(rt
   src/frame/frame_assembler.cpp
   src/geometry/geometry.cpp
   src/motion/motion_classification.cpp
+  src/io/config_loader.cpp
 )
 
 target_include_directories(rt

@@ -1,3 +1,4 @@
+#include "rt/configs.hpp"
 #include "rt/motion/motion_classification.hpp"
 #include "rt/types.hpp"
 
@@ -11,6 +12,9 @@
 
 namespace
 {
+
+// use default cfg for testing
+const rt::PipelineConfig cfg{0.3};
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
@@ -66,14 +70,16 @@ void expect_same_detection(const rt::SeqDetection& got, const rt::SeqDetection& 
 TEST(MotionClassificationTest, KeepsMovingDetectionsInBothDirections)
 {
     // receding (+) and approaching (-) movers are both kept: the test is on |vr_comp|
-    const auto out = rt::classify_motion(frame({det(5.0, 1), det(-5.0, 2), det(-0.5, 3)}));
+    const auto out =
+        rt::classify_motion(frame({det(5.0, 1), det(-5.0, 2), det(-0.5, 3)}), cfg.motion_cfg);
 
     ASSERT_EQ(out.detections.size(), 3U);
 }
 
 TEST(MotionClassificationTest, DropsNearZeroDopplerInBothDirections)
 {
-    const auto out = rt::classify_motion(frame({det(0.0, 1), det(0.1, 2), det(-0.1, 3)}));
+    const auto out =
+        rt::classify_motion(frame({det(0.0, 1), det(0.1, 2), det(-0.1, 3)}), cfg.motion_cfg);
 
     EXPECT_TRUE(out.detections.empty());
 }
@@ -83,7 +89,7 @@ TEST(MotionClassificationTest, DropsNanDoppler)
     // a detection has to prove it is moving to be kept; NaN fails every comparison, so it can't
     const double nan = std::numeric_limits<double>::quiet_NaN();
 
-    const auto out = rt::classify_motion(frame({det(nan, 1), det(5.0, 2)}));
+    const auto out = rt::classify_motion(frame({det(nan, 1), det(5.0, 2)}), cfg.motion_cfg);
 
     ASSERT_EQ(out.detections.size(), 1U);
     EXPECT_EQ(out.detections[0].sensor_id, 2);
@@ -92,11 +98,11 @@ TEST(MotionClassificationTest, DropsNanDoppler)
 TEST(MotionClassificationTest, ThresholdIsStrictlyGreaterThan)
 {
     // exactly at the threshold is static; the next representable double above it is moving
-    const double at = rt::kMovingVrThreshold;
+    const double at = cfg.motion_cfg.min_moving_vr;
     const double above = std::nextafter(at, kInf);
 
-    const auto out =
-        rt::classify_motion(frame({det(at, 1), det(-at, 2), det(above, 3), det(-above, 4)}));
+    const auto out = rt::classify_motion(
+        frame({det(at, 1), det(-at, 2), det(above, 3), det(-above, 4)}), cfg.motion_cfg);
 
     ASSERT_EQ(out.detections.size(), 2U);
     EXPECT_EQ(out.detections[0].sensor_id, 3);
@@ -109,7 +115,7 @@ TEST(MotionClassificationTest, KeepsOrderAndFieldsOfSurvivingDetections)
         det(-8.0, 1), det(0.05, 2), det(2.5, 3), det(-0.2, 4), det(0.9, 5),
     };
 
-    const auto out = rt::classify_motion(frame(in));
+    const auto out = rt::classify_motion(frame(in), cfg.motion_cfg);
 
     ASSERT_EQ(out.detections.size(), 3U);
     expect_same_detection(out.detections[0], in[0]);
@@ -120,7 +126,7 @@ TEST(MotionClassificationTest, KeepsOrderAndFieldsOfSurvivingDetections)
 TEST(MotionClassificationTest, AllStaticFrameIsStillReleasedWithItsTimeAndPose)
 {
     // the tracker needs every frame to predict and coast, even one with nothing moving
-    const auto out = rt::classify_motion(frame({det(0.0, 1), det(-0.2, 2)}));
+    const auto out = rt::classify_motion(frame({det(0.0, 1), det(-0.2, 2)}), cfg.motion_cfg);
 
     EXPECT_TRUE(out.detections.empty());
     EXPECT_EQ(out.frame_idx, 42);
@@ -135,7 +141,7 @@ TEST(MotionClassificationTest, AllStaticFrameIsStillReleasedWithItsTimeAndPose)
 
 TEST(MotionClassificationTest, EmptyFrameStaysEmpty)
 {
-    const auto out = rt::classify_motion(frame({}));
+    const auto out = rt::classify_motion(frame({}), cfg.motion_cfg);
 
     EXPECT_TRUE(out.detections.empty());
     EXPECT_EQ(out.frame_idx, 42);
