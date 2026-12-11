@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <ratio>
 #include <string>
 #include <utility>
 
@@ -48,15 +49,20 @@ std::optional<fs::path> resolve_seq(const std::string& arg)
     return std::nullopt;
 }
 
-// Resolves a config arg to a directory
+// Resolves a config arg to a json file, either by path or name
 // Returns std::nullptr if neither form names an existing directory
 std::optional<fs::path> resolve_config(const std::string& arg)
 {
-    fs::path config_path = kConfigDirPath + arg + ".json";
-    std::cout << config_path << "\n";
-    if (fs::exists(config_path))
+    // arg is named json
+    if (fs::path direct(arg); fs::is_regular_file(direct))
     {
-        return fs::path(config_path);
+        return direct;
+    }
+
+    // arg is path to json
+    if (fs::path named = fs::path(kConfigDirPath) / (arg + ".json"); fs::is_regular_file(named))
+    {
+        return named;
     }
 
     return std::nullopt;
@@ -71,7 +77,7 @@ int run(int argc, char** argv)
         std::cerr << "usage: run <sequence> <config>\n"
                      " <sequence> is a sequence directory, or a name like sequence_1\n"
                      "looked up under $RT_DATA_DIR\n"
-                     " <config> is a specific json config path";
+                     " <config> is a specific json file\n";
 
         return 1;
     }
