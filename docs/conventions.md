@@ -24,6 +24,7 @@ frame), this file is correct.
 | Pose boundary   | A frame is processed only if its whole window has odometry coverage |
 | Input           | Replayed in timestamp order as sensor scans and odometry samples; a frame is released once odometry reaches its end |
 | Static/moving   | Moving if \|`vr_comp`\| > 0.3 m/s; static detections are dropped    |
+| Clustering      | DBSCAN per frame on sequence-frame position: eps 2.5 m, min_pts 2 (counting the point itself), no velocity gate |
 
 ## Two frames, two jobs
 
@@ -347,8 +348,48 @@ about 5% of static points read above 1.5 m/s, some as high as ±30 m/s, so no
 Doppler threshold removes them. After the split, false movers outnumber real
 ones a bit more than 2 to 1. They are mostly isolated, though: in a sample of
 moving-ego sequences, about a quarter had two or more kept neighbors within
-2.5 m, against 88% of real movers. The clustering's minimum-points rule is what
-cleans them up.
+2.5 m, against 88% of real movers. The clustering's minimum-points rule removes
+about half of them across all sequences; the tracker has to handle the rest
+(see "Clustering").
+
+## Clustering
+
+Each frame's moving detections are clustered on their own with DBSCAN, on
+sequence-frame position only. Detections within eps = 2.5 m (inclusive) are
+neighbors; a core point has at least min_pts = 2 detections within eps,
+counting itself. Detections that end up in no cluster are noise and are
+dropped.
+
+Values come from `python/analysis/cluster_analysis.py` on all 155 sequences;
+labels are only used offline to pick them. An object is **whole** if all its
+points land in one cluster and **missed** if all are noise.
+
+| eps (m) | min_pts | Vehicles whole | Vehicles missed | Pedestrians missed | Clusters merging 2+ objects | False clusters per real one |
+|---------|---------|----------------|-----------------|--------------------|-----------------------------|-----------------------------|
+| 2.0     | 2       | 66%            | 14%             | 25%                | 1.6%                        | 1.7                         |
+| 2.5     | 1       | 88%            | 0%              | 0%                 | 0.6%                        | 7.5                         |
+| **2.5** | **2**   | **77%**        | **13%**         | **23%**            | **2.2%**                    | **1.9**                     |
+| 2.5     | 3       | 65%            | 27%             | 43%                | 4.0%                        | 1.0                         |
+| 3.0     | 2       | 83%            | 12%             | 21%                | 2.8%                        | 2.1                         |
+
+- **eps:** 2.5 m is where vehicle splitting levels off (the largest gap
+  inside a vehicle is under 2.8 m in 90% of frames). Beyond it merging keeps
+  rising, since different objects come within 1.7 m of each other in 10% of
+  frames. 3.0 m is also defensible.
+- **min_pts:** 2 drops almost exactly the objects seen by one detection in
+  that frame (13% of vehicle frames, 28% of pedestrian), which the tracker
+  coasts through. 3 doubles the losses.
+- **No velocity gate:** requiring neighbors to have similar `vr_comp` (tested
+  at 1–4 m/s) cuts vehicles kept whole to 56–62% and barely reduces merging.
+  Nearby objects usually move alike (median difference 0.45 m/s), while about
+  5% of nearby pairs on one object differ by around 30 m/s, likely wheel
+  micro-Doppler or velocity ambiguity (not confirmed). For the same reason, a
+  cluster's radial velocity is the median of its `vr_comp`, not the mean.
+- **Neighbor search:** a frame holds 58 detections on average and 1,600 at
+  most, so comparing every pair is fast enough.
+- **Most clusters are false:** about two per real one, from leaked static
+  points that sit near each other. Clustering can't remove them; track
+  confirmation (seen over several frames) has to.
 
 ## Latency
 
@@ -402,9 +443,11 @@ cannot use them. `label_id` 11 is the static-environment class.
    rotated into car axes ("that car is doing 20 m/s") or its velocity
    relative to the ego ("that car is closing at 2 m/s"). Both are legitimate;
    choose deliberately before writing the output format.
-2. **Clustering frame.** A rigid transform preserves distances, so clustering
-   gives identical groupings in either frame. The choice affects only
-   convenience, such as computing range-dependent thresholds from distance to
-   the ego.
-3. **Radial skew correction.** Adopt the Doppler-based correction under
+2. **Radial skew correction.** Adopt the Doppler-based correction under
    "Target-motion skew" only if clustering results show the spread matters.
+3. **Cluster timestamp.** A cluster's detections span up to 75 ms. Stamp it at
+   the frame timestamp or at the mean of its detections' times; the tracker's
+   prediction step depends on which. Choose before writing the cluster type.
+4. **Track confirmation.** About two of every three clusters are leaked static
+   points (see "Clustering"). Measure how long those false clusters persist
+   across frames before choosing how many frames a track must be seen in.
