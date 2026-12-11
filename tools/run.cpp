@@ -53,13 +53,13 @@ std::optional<fs::path> resolve_seq(const std::string& arg)
 // Returns std::nullptr if neither form names an existing directory
 std::optional<fs::path> resolve_config(const std::string& arg)
 {
-    // arg is named json
+    // arg is path to json
     if (fs::path direct(arg); fs::is_regular_file(direct))
     {
         return direct;
     }
 
-    // arg is path to json
+    // arg is named json
     if (fs::path named = fs::path(kConfigDirPath) / (arg + ".json"); fs::is_regular_file(named))
     {
         return named;
