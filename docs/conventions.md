@@ -357,8 +357,11 @@ about half of them across all sequences; the tracker has to handle the rest
 Each frame's moving detections are clustered on their own with DBSCAN, on
 sequence-frame position only. Detections within eps = 2.5 m (inclusive) are
 neighbors; a core point has at least min_pts = 2 detections within eps,
-counting itself. Detections that end up in no cluster are noise and are
-dropped.
+counting itself. A non-core detection within eps of a core point joins the
+cluster of its nearest core point, ties going to the core point earlier in the
+frame's detection list, so results never depend on processing order.
+Detections that end up in no cluster are noise and are dropped. A cluster's
+position is the mean of its detections' positions.
 
 Values come from `python/analysis/cluster_analysis.py` on all 155 sequences;
 labels are only used offline to pick them. An object is **whole** if all its
@@ -385,6 +388,10 @@ points land in one cluster and **missed** if all are noise.
   5% of nearby pairs on one object differ by around 30 m/s, likely wheel
   micro-Doppler or velocity ambiguity (not confirmed). For the same reason, a
   cluster's radial velocity is the median of its `vr_comp`, not the mean.
+- **Cluster time:** the mean of its detections' timestamps. A cluster's
+  detections span up to 75 ms and its centroid sits near where the object was
+  at their mean time; stamping it at the frame time instead would misplace a
+  30 m/s car by up to about 1 m. The frame time stays on the frame.
 - **Neighbor search:** a frame holds 58 detections on average and 1,600 at
   most, so comparing every pair is fast enough.
 - **Most clusters are false:** about two per real one, from leaked static
@@ -445,9 +452,6 @@ cannot use them. `label_id` 11 is the static-environment class.
    choose deliberately before writing the output format.
 2. **Radial skew correction.** Adopt the Doppler-based correction under
    "Target-motion skew" only if clustering results show the spread matters.
-3. **Cluster timestamp.** A cluster's detections span up to 75 ms. Stamp it at
-   the frame timestamp or at the mean of its detections' times; the tracker's
-   prediction step depends on which. Choose before writing the cluster type.
-4. **Track confirmation.** About two of every three clusters are leaked static
+3. **Track confirmation.** About two of every three clusters are leaked static
    points (see "Clustering"). Measure how long those false clusters persist
    across frames before choosing how many frames a track must be seen in.
