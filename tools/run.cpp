@@ -14,7 +14,6 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
-#include <ratio>
 #include <string>
 #include <utility>
 
@@ -50,7 +49,7 @@ std::optional<fs::path> resolve_seq(const std::string& arg)
 }
 
 // Resolves a config arg to a json file, either by path or name
-// Returns std::nullptr if neither form names an existing directory
+// Returns std::nullopt if neither form names an existing directory
 std::optional<fs::path> resolve_config(const std::string& arg)
 {
     // arg is path to json
