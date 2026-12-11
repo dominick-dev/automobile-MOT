@@ -120,7 +120,17 @@ int run(int argc, char** argv)
         return 1;
     }
 
-    rt::PipelineConfig cfg = rt::load_cfg(config_path.value());
+    rt::PipelineConfig cfg{};
+    try
+    {
+        cfg = rt::load_cfg(config_path.value());
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "error loading config: " << e.what() << "\n";
+
+        return 1;
+    }
 
     std::cout << "Read cfg is: " << std::to_string(cfg.motion_cfg.min_moving_vr) << "\n";
 
