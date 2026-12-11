@@ -1,8 +1,10 @@
 // Command-line entry point: resolves a RadarScenes sequence and runs it through the pipeline
 // Usage: run <sequence>.
 
+#include "rt/configs.hpp"
 #include "rt/frame/frame_assembler.hpp"
 #include "rt/geometry/geometry.hpp"
+#include "rt/io/config_loader.hpp"
 #include "rt/io/loader.hpp"
 #include "rt/motion/motion_classification.hpp"
 #include "rt/types.hpp"
@@ -12,6 +14,7 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <ratio>
 #include <string>
 #include <utility>
 
@@ -21,6 +24,8 @@ namespace
 {
 
 constexpr const char* kSensorsPath = "data/RadarScenes/data/sensors.json";
+constexpr const char* kConfigDirPath = "config/";
+
 constexpr const char* kDataDirEnv = "RT_DATA_DIR";
 
 // Resolves a sequence arg to a directory
@@ -44,15 +49,35 @@ std::optional<fs::path> resolve_seq(const std::string& arg)
     return std::nullopt;
 }
 
+// Resolves a config arg to a json file, either by path or name
+// Returns std::nullptr if neither form names an existing directory
+std::optional<fs::path> resolve_config(const std::string& arg)
+{
+    // arg is path to json
+    if (fs::path direct(arg); fs::is_regular_file(direct))
+    {
+        return direct;
+    }
+
+    // arg is named json
+    if (fs::path named = fs::path(kConfigDirPath) / (arg + ".json"); fs::is_regular_file(named))
+    {
+        return named;
+    }
+
+    return std::nullopt;
+}
+
 int run(int argc, char** argv)
 {
     // TODO: extend this to also take an "-all" flag, processes all available sequences
     // arg check
-    if (argc < 2)
+    if (argc < 3)
     {
-        std::cerr << "usage: run <sequence>\n"
+        std::cerr << "usage: run <sequence> <config>\n"
                      " <sequence> is a sequence directory, or a name like sequence_1\n"
-                     "looked up under $RT_DATA_DIR\n";
+                     "looked up under $RT_DATA_DIR\n"
+                     " <config> is a specific json file\n";
 
         return 1;
     }
@@ -91,6 +116,30 @@ int run(int argc, char** argv)
         return 1;
     }
 
+    // load configs in
+    const auto config_path = resolve_config(argv[2]);
+
+    if (!config_path.has_value())
+    {
+        std::cerr << "config json not found: " << argv[2] << "\n";
+
+        return 1;
+    }
+
+    rt::PipelineConfig cfg{};
+    try
+    {
+        cfg = rt::load_cfg(config_path.value());
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "error loading config: " << e.what() << "\n";
+
+        return 1;
+    }
+
+    std::cout << "Read cfg is: " << std::to_string(cfg.motion_cfg.min_moving_vr) << "\n";
+
     // load sensors.json into memory
     const auto sensors = rt::load_sensor_data(sensors_path);
     std::cout << "sensors loaded!" << "\n";
@@ -107,7 +156,7 @@ int run(int argc, char** argv)
         while (auto raw_frame = assembler.pop_ready())
         {
             rt::SeqFrame seq_frame = rt::process_geometry(*raw_frame, sensors);
-            rt::SeqFrame mot_frame = rt::classify_motion(std::move(seq_frame));
+            rt::SeqFrame mot_frame = rt::classify_motion(std::move(seq_frame), cfg.motion_cfg);
         }
     }
 

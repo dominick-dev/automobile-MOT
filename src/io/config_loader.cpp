@@ -1,0 +1,163 @@
+// Config loader: reads the pipeline's tuning values from a JSON file into PipelineConfig. Every
+// section and value is required, must be a number in range, and unknown keys are rejected.
+
+#include "rt/io/config_loader.hpp"
+#include "rt/configs.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <initializer_list>
+#include <limits>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace
+{
+
+// pass as the max when a value has no upper limit
+constexpr double kNoMax = std::numeric_limits<double>::infinity();
+
+constexpr std::string_view kMotionSection = "MotionConfig";
+
+/* generic helpers */
+
+// opens and parses the file, rethrowing nlohmann's parse_error with the path attached
+[[nodiscard]]
+nlohmann::json read_json(const std::filesystem::path& path)
+{
+    std::ifstream in(path);
+
+    if (!in.is_open())
+    {
+        throw std::runtime_error(
+            std::format("ERROR: config_loader could not open config file at: {}", path.string()));
+    }
+
+    try
+    {
+        return nlohmann::json::parse(in);
+    }
+    catch (const nlohmann::json::parse_error& e)
+    {
+        throw std::runtime_error(
+            std::format("ERROR: config_loader could not parse {}: {}", path.string(), e.what()));
+    }
+}
+
+// throws if obj has a key that isn't in allowed, where names obj in the error message
+void reject_unknown_keys(const nlohmann::json& obj, std::string_view where,
+                         std::initializer_list<std::string_view> allowed)
+{
+    for (const auto& [key, val] : obj.items())
+    {
+        if (std::ranges::find(allowed, key) == allowed.end())
+        {
+            throw std::runtime_error(
+                std::format("ERROR: config_loader encountered unknown key in {}: {}", where, key));
+        }
+    }
+}
+
+// returns data[name] and throws if it's missing or isn't an object
+[[nodiscard]]
+const nlohmann::json& get_section(const nlohmann::json& data, std::string_view name)
+{
+    if (!data.contains(name))
+    {
+        throw std::runtime_error(
+            std::format("ERROR: config_loader missing required section: {}", name));
+    }
+
+    const nlohmann::json& section = data.at(name);
+
+    if (!section.is_object())
+    {
+        throw std::runtime_error(std::format(
+            "ERROR: config_loader expected {} to be an object, got: {}", name, section.dump()));
+    }
+    return section;
+}
+
+// returns val as a double, throws if it isn't a JSON number
+[[nodiscard]]
+double read_number(std::string_view key, const nlohmann::json& val)
+{
+    if (!val.is_number())
+    {
+        throw std::runtime_error(std::format(
+            "ERROR: config_loader encountered wrong type for {}. Expected number, found {}", key,
+            val.type_name()));
+    }
+    return val.get<double>();
+}
+
+// throws unless min <= v <= max
+void validate_range(std::string_view key, double v, double min, double max)
+{
+    if (v < min || v > max)
+    {
+        throw std::runtime_error(
+            std::format("ERROR: config_loader out of range parameter: {}={}, must be in [{}, {}]",
+                        key, v, min, max));
+    }
+}
+
+// returns section[key] as a double, it must exist, be a number, and be in [min, max]
+[[nodiscard]]
+double read_field(const nlohmann::json& section, std::string_view section_name,
+                  std::string_view key, double min, double max)
+{
+    const std::string name = std::format("{}.{}", section_name, key);
+
+    if (!section.contains(key))
+    {
+        throw std::runtime_error(
+            std::format("ERROR: config_loader missing required config: {}", name));
+    }
+
+    const double v = read_number(name, section.at(key));
+    validate_range(name, v, min, max);
+    return v;
+}
+
+/* handler functions for each config section */
+
+void handle_motion(const nlohmann::json& section, rt::MotionConfig& cfg)
+{
+    reject_unknown_keys(section, kMotionSection, {"min_moving_vr"});
+
+    // m/s
+    cfg.min_moving_vr = read_field(section, kMotionSection, "min_moving_vr", 0.0, kNoMax);
+}
+
+} // namespace
+
+namespace rt
+{
+
+PipelineConfig load_cfg(const std::filesystem::path& config_path)
+{
+    const nlohmann::json data = read_json(config_path);
+
+    if (!data.is_object())
+    {
+        throw std::runtime_error(std::format(
+            "ERROR: config_loader expected a JSON object at the top of {}", config_path.string()));
+    }
+
+    // add new sections to list
+    reject_unknown_keys(data, "config file", {kMotionSection});
+
+    PipelineConfig cfg;
+
+    // add handle_ for each new section
+    handle_motion(get_section(data, kMotionSection), cfg.motion_cfg);
+
+    return cfg;
+}
+
+} // namespace rt
