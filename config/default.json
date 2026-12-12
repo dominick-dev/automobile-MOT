@@ -1,5 +1,9 @@
 {
   "MotionConfig": {
     "min_moving_vr": 0.3
+  },
+  "ClusterConfig": {
+    "eps_m": 2.5,
+    "min_pts": 2
   }
 }

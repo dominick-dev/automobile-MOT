@@ -137,7 +137,7 @@ int run(int argc, char** argv)
         return 1;
     }
 
-    std::cout << "Read cfg is: " << std::to_string(cfg.motion_cfg.min_moving_vr) << "\n";
+    std::cout << "Read cfg is: " << std::to_string(cfg.cluster_cfg.min_pts) << "\n";
 
     // load sensors.json into memory
     const auto sensors = rt::load_sensor_data(sensors_path);
