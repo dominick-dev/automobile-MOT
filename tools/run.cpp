@@ -1,5 +1,5 @@
 // Command-line entry point: resolves a RadarScenes sequence and runs it through the pipeline
-// Usage: run <sequence>.
+// Usage: run <sequence> <config>
 
 #include "rt/configs.hpp"
 #include "rt/frame/frame_assembler.hpp"
