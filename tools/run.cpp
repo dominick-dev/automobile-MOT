@@ -1,6 +1,7 @@
 // Command-line entry point: resolves a RadarScenes sequence and runs it through the pipeline
 // Usage: run <sequence> <config>
 
+#include "rt/cluster/clustering.hpp"
 #include "rt/configs.hpp"
 #include "rt/frame/frame_assembler.hpp"
 #include "rt/geometry/geometry.hpp"
@@ -156,6 +157,8 @@ int run(int argc, char** argv)
         {
             rt::SeqFrame seq_frame = rt::process_geometry(*raw_frame, sensors);
             rt::SeqFrame mot_frame = rt::classify_motion(std::move(seq_frame), cfg.motion_cfg);
+            rt::ClusterFrame clusters =
+                rt::cluster_detections(std::move(mot_frame), cfg.cluster_cfg);
         }
     }
 
