@@ -4,14 +4,28 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace fs = std::filesystem;
 
 namespace
 {
+
+// Valid contents for each section. Tests swap out the one section they're testing so every
+// other section stays valid, and a failure can only come from the thing under test.
+constexpr std::string_view kValidMotion = R"({"min_moving_vr": 0.3})";
+constexpr std::string_view kValidCluster = R"({"eps_m": 2.5, "min_pts": 2})";
+
+// Builds a full config file from one JSON value per section.
+std::string make_cfg(std::string_view motion = kValidMotion,
+                     std::string_view cluster = kValidCluster)
+{
+    return std::format(R"({{"MotionConfig": {}, "ClusterConfig": {}}})", motion, cluster);
+}
 
 // Gives each test its own empty scratch directory, removed afterwards.
 class ConfigLoaderTest : public ::testing::Test
@@ -61,23 +75,16 @@ class ConfigLoaderTest : public ::testing::Test
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// File and section structure
+// ---------------------------------------------------------------------------
+
 TEST_F(ConfigLoaderTest, LoadsValidConfig)
 {
-    const auto cfg = rt::load_cfg(write_cfg(R"({"MotionConfig": {"min_moving_vr": 0.3}})"));
+    const auto cfg = rt::load_cfg(write_cfg(make_cfg()));
     EXPECT_DOUBLE_EQ(cfg.motion_cfg.min_moving_vr, 0.3);
-}
-
-TEST_F(ConfigLoaderTest, AcceptsZeroThreshold)
-{
-    const auto cfg = rt::load_cfg(write_cfg(R"({"MotionConfig": {"min_moving_vr": 0}})"));
-    EXPECT_DOUBLE_EQ(cfg.motion_cfg.min_moving_vr, 0.0);
-}
-
-TEST_F(ConfigLoaderTest, AcceptsIntegerForDouble)
-{
-    // JSON stores 1 as an integer; it must still load into a double field
-    const auto cfg = rt::load_cfg(write_cfg(R"({"MotionConfig": {"min_moving_vr": 1}})"));
-    EXPECT_DOUBLE_EQ(cfg.motion_cfg.min_moving_vr, 1.0);
+    EXPECT_DOUBLE_EQ(cfg.cluster_cfg.eps_m, 2.5);
+    EXPECT_EQ(cfg.cluster_cfg.min_pts, 2U);
 }
 
 TEST_F(ConfigLoaderTest, ThrowsOnMissingFile)
@@ -100,69 +107,177 @@ TEST_F(ConfigLoaderTest, ThrowsOnNonObjectTopLevel)
 TEST_F(ConfigLoaderTest, ThrowsOnMissingSection)
 {
     expect_load_throws(write_cfg("{}"), "missing required section: MotionConfig");
+    expect_load_throws(write_cfg(std::format(R"({{"MotionConfig": {}}})", kValidMotion)),
+                       "missing required section: ClusterConfig");
 }
 
 TEST_F(ConfigLoaderTest, ThrowsOnUnknownSection)
 {
-    expect_load_throws(write_cfg(R"({"MotionConfig": {"min_moving_vr": 0.3}, "MotoinConfig": {}})"),
+    expect_load_throws(write_cfg(std::format(
+                           R"({{"MotionConfig": {}, "ClusterConfig": {}, "MotoinConfig": {{}}}})",
+                           kValidMotion, kValidCluster)),
                        "unknown key in config file: MotoinConfig");
 }
 
 TEST_F(ConfigLoaderTest, MisspelledSectionReportsTypoNotMissing)
 {
-    // the only section is misspelled: the error should name the typo
-    expect_load_throws(write_cfg(R"({"MotoinConfig": {"min_moving_vr": 0.3}})"),
+    // the motion section is misspelled: the error should name the typo, not the missing section
+    expect_load_throws(write_cfg(std::format(R"({{"MotoinConfig": {}, "ClusterConfig": {}}})",
+                                             kValidMotion, kValidCluster)),
                        "unknown key in config file: MotoinConfig");
 }
 
 TEST_F(ConfigLoaderTest, ThrowsOnNonObjectSection)
 {
-    expect_load_throws(write_cfg(R"({"MotionConfig": 5})"),
-                       "expected MotionConfig to be an object");
-    expect_load_throws(write_cfg(R"({"MotionConfig": [1]})"),
-                       "expected MotionConfig to be an object");
+    expect_load_throws(write_cfg(make_cfg("5")), "expected MotionConfig to be an object");
+    expect_load_throws(write_cfg(make_cfg("[1]")), "expected MotionConfig to be an object");
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, "5")),
+                       "expected ClusterConfig to be an object");
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, "[1]")),
+                       "expected ClusterConfig to be an object");
 }
 
-TEST_F(ConfigLoaderTest, ThrowsOnMissingKey)
+// ---------------------------------------------------------------------------
+// MotionConfig
+// ---------------------------------------------------------------------------
+
+TEST_F(ConfigLoaderTest, AcceptsZeroThreshold)
 {
-    expect_load_throws(write_cfg(R"({"MotionConfig": {}})"),
-                       "missing required config: MotionConfig.min_moving_vr");
+    const auto cfg = rt::load_cfg(write_cfg(make_cfg(R"({"min_moving_vr": 0})")));
+    EXPECT_DOUBLE_EQ(cfg.motion_cfg.min_moving_vr, 0.0);
 }
 
-TEST_F(ConfigLoaderTest, ThrowsOnUnknownKey)
+TEST_F(ConfigLoaderTest, AcceptsIntegerForDouble)
 {
-    expect_load_throws(
-        write_cfg(R"({"MotionConfig": {"min_moving_vr": 0.3, "min_movng_vr": 0.5}})"),
-        "unknown key in MotionConfig: min_movng_vr");
-}
-
-TEST_F(ConfigLoaderTest, MisspelledKeyReportsTypoNotMissing)
-{
-    // the only key is misspelled: the error should name the typo
-    expect_load_throws(write_cfg(R"({"MotionConfig": {"min_movng_vr": 0.3}})"),
-                       "unknown key in MotionConfig: min_movng_vr");
-}
-
-TEST_F(ConfigLoaderTest, ThrowsOnWrongType)
-{
-    expect_load_throws(write_cfg(R"({"MotionConfig": {"min_moving_vr": "0.3"}})"),
-                       "Expected number, found string");
-    expect_load_throws(write_cfg(R"({"MotionConfig": {"min_moving_vr": true}})"),
-                       "Expected number, found boolean");
-    expect_load_throws(write_cfg(R"({"MotionConfig": {"min_moving_vr": null}})"),
-                       "Expected number, found null");
-}
-
-TEST_F(ConfigLoaderTest, ThrowsOnNegativeThreshold)
-{
-    expect_load_throws(
-        write_cfg(R"({"MotionConfig": {"min_moving_vr": -0.1}})"),
-        "out of range parameter: MotionConfig.min_moving_vr=-0.1, must be in [0, inf]");
+    // JSON stores 1 as an integer; it must still load into a double field
+    const auto cfg = rt::load_cfg(write_cfg(make_cfg(R"({"min_moving_vr": 1})")));
+    EXPECT_DOUBLE_EQ(cfg.motion_cfg.min_moving_vr, 1.0);
 }
 
 TEST_F(ConfigLoaderTest, AcceptsLargeThreshold)
 {
     // min_moving_vr has no upper bound
-    const auto cfg = rt::load_cfg(write_cfg(R"({"MotionConfig": {"min_moving_vr": 1e6}})"));
+    const auto cfg = rt::load_cfg(write_cfg(make_cfg(R"({"min_moving_vr": 1e6})")));
     EXPECT_DOUBLE_EQ(cfg.motion_cfg.min_moving_vr, 1e6);
+}
+
+TEST_F(ConfigLoaderTest, ThrowsOnMissingKey)
+{
+    expect_load_throws(write_cfg(make_cfg("{}")),
+                       "missing required config: MotionConfig.min_moving_vr");
+}
+
+TEST_F(ConfigLoaderTest, ThrowsOnUnknownKey)
+{
+    expect_load_throws(write_cfg(make_cfg(R"({"min_moving_vr": 0.3, "min_movng_vr": 0.5})")),
+                       "unknown key in MotionConfig: min_movng_vr");
+}
+
+TEST_F(ConfigLoaderTest, MisspelledKeyReportsTypoNotMissing)
+{
+    // the only key is misspelled: the error should name the typo
+    expect_load_throws(write_cfg(make_cfg(R"({"min_movng_vr": 0.3})")),
+                       "unknown key in MotionConfig: min_movng_vr");
+}
+
+TEST_F(ConfigLoaderTest, ThrowsOnWrongType)
+{
+    // checks the key and the type found, not the "Expected ..." wording
+    const auto str = write_cfg(make_cfg(R"({"min_moving_vr": "0.3"})"));
+    expect_load_throws(str, "wrong type for MotionConfig.min_moving_vr");
+    expect_load_throws(str, "found string");
+    expect_load_throws(write_cfg(make_cfg(R"({"min_moving_vr": true})")), "found boolean");
+    expect_load_throws(write_cfg(make_cfg(R"({"min_moving_vr": null})")), "found null");
+}
+
+TEST_F(ConfigLoaderTest, ThrowsOnNegativeThreshold)
+{
+    expect_load_throws(
+        write_cfg(make_cfg(R"({"min_moving_vr": -0.1})")),
+        "out of range parameter: MotionConfig.min_moving_vr=-0.1, must be in [0, inf]");
+}
+
+// ---------------------------------------------------------------------------
+// ClusterConfig
+// ---------------------------------------------------------------------------
+
+TEST_F(ConfigLoaderTest, ThrowsOnMissingClusterKeys)
+{
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, R"({"min_pts": 2})")),
+                       "missing required config: ClusterConfig.eps_m");
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5})")),
+                       "missing required config: ClusterConfig.min_pts");
+}
+
+TEST_F(ConfigLoaderTest, ThrowsOnUnknownClusterKey)
+{
+    expect_load_throws(
+        write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5, "min_pts": 2, "minpts": 3})")),
+        "unknown key in ClusterConfig: minpts");
+}
+
+TEST_F(ConfigLoaderTest, EpsMustBeAboveZero)
+{
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, R"({"eps_m": 0, "min_pts": 2})")),
+                       "out of range parameter: ClusterConfig.eps_m=0");
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, R"({"eps_m": -1.5, "min_pts": 2})")),
+                       "out of range parameter: ClusterConfig.eps_m=-1.5");
+}
+
+TEST_F(ConfigLoaderTest, AcceptsSmallAndIntegerEps)
+{
+    // any positive distance is valid, and a whole number loads into the double field
+    auto cfg = rt::load_cfg(write_cfg(make_cfg(kValidMotion, R"({"eps_m": 0.001, "min_pts": 2})")));
+    EXPECT_DOUBLE_EQ(cfg.cluster_cfg.eps_m, 0.001);
+
+    cfg = rt::load_cfg(write_cfg(make_cfg(kValidMotion, R"({"eps_m": 3, "min_pts": 2})")));
+    EXPECT_DOUBLE_EQ(cfg.cluster_cfg.eps_m, 3.0);
+}
+
+TEST_F(ConfigLoaderTest, ThrowsOnWrongTypeEps)
+{
+    const auto path = write_cfg(make_cfg(kValidMotion, R"({"eps_m": "2.5", "min_pts": 2})"));
+    expect_load_throws(path, "wrong type for ClusterConfig.eps_m");
+    expect_load_throws(path, "found string");
+}
+
+TEST_F(ConfigLoaderTest, MinPtsMustBeAtLeastOne)
+{
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5, "min_pts": 0})")),
+                       "out of range parameter: ClusterConfig.min_pts=0");
+
+    const auto cfg =
+        rt::load_cfg(write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5, "min_pts": 1})")));
+    EXPECT_EQ(cfg.cluster_cfg.min_pts, 1U);
+}
+
+TEST_F(ConfigLoaderTest, MinPtsRejectsNegative)
+{
+    // -1 is a JSON integer, but converting it to size_t would wrap to a huge count
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5, "min_pts": -1})")),
+                       "wrong type for ClusterConfig.min_pts");
+}
+
+TEST_F(ConfigLoaderTest, MinPtsRejectsDecimals)
+{
+    // 2.0 is rejected too: a count is written as a whole number
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5, "min_pts": 2.5})")),
+                       "wrong type for ClusterConfig.min_pts");
+    expect_load_throws(write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5, "min_pts": 2.0})")),
+                       "wrong type for ClusterConfig.min_pts");
+}
+
+TEST_F(ConfigLoaderTest, MinPtsRejectsNonNumbers)
+{
+    const auto path = write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5, "min_pts": "2"})"));
+    expect_load_throws(path, "wrong type for ClusterConfig.min_pts");
+    expect_load_throws(path, "found string");
+}
+
+TEST_F(ConfigLoaderTest, MinPtsKeepsLargeValuesExact)
+{
+    // too big for an int: must load exactly, not be truncated on the way into the struct
+    const auto cfg = rt::load_cfg(
+        write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5, "min_pts": 99999999999})")));
+    EXPECT_EQ(cfg.cluster_cfg.min_pts, 99999999999U);
 }

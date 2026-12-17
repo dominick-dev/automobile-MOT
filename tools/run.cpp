@@ -1,6 +1,7 @@
 // Command-line entry point: resolves a RadarScenes sequence and runs it through the pipeline
-// Usage: run <sequence>.
+// Usage: run <sequence> <config>
 
+#include "rt/cluster/clustering.hpp"
 #include "rt/configs.hpp"
 #include "rt/frame/frame_assembler.hpp"
 #include "rt/geometry/geometry.hpp"
@@ -14,7 +15,6 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
-#include <ratio>
 #include <string>
 #include <utility>
 
@@ -50,7 +50,7 @@ std::optional<fs::path> resolve_seq(const std::string& arg)
 }
 
 // Resolves a config arg to a json file, either by path or name
-// Returns std::nullptr if neither form names an existing directory
+// Returns std::nullopt if neither form names an existing directory
 std::optional<fs::path> resolve_config(const std::string& arg)
 {
     // arg is path to json
@@ -138,7 +138,7 @@ int run(int argc, char** argv)
         return 1;
     }
 
-    std::cout << "Read cfg is: " << std::to_string(cfg.motion_cfg.min_moving_vr) << "\n";
+    std::cout << "Read cfg is: " << std::to_string(cfg.cluster_cfg.min_pts) << "\n";
 
     // load sensors.json into memory
     const auto sensors = rt::load_sensor_data(sensors_path);
@@ -157,6 +157,8 @@ int run(int argc, char** argv)
         {
             rt::SeqFrame seq_frame = rt::process_geometry(*raw_frame, sensors);
             rt::SeqFrame mot_frame = rt::classify_motion(std::move(seq_frame), cfg.motion_cfg);
+            rt::ClusterFrame clusters =
+                rt::cluster_detections(std::move(mot_frame), cfg.cluster_cfg);
         }
     }
 

@@ -5,6 +5,7 @@ compile_commands.json
 
 # python
 .venv/
+__pycache__/
 
 # data
 data/

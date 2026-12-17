@@ -104,4 +104,23 @@ struct SeqFrame
     std::vector<SeqDetection> detections; // detections in frame
 };
 
+/* Cluster Types */
+struct Cluster
+{
+    double t_s{};                     // mean det time across members, seconds
+    double seq_x{};                   // mean x pos across members, relative to seq frame, m
+    double seq_y{};                   // mean y pos across members, relative to seq frame, m
+    double vr_comp{};                 // median vr_comp across members, m/s
+    std::vector<std::size_t> members; // indices of SeqDetection in clusters
+};
+
+struct ClusterFrame
+{
+    std::int64_t frame_idx{};             // frame counter, zero indexed
+    double frame_time{};                  // overall frame time, seconds
+    EgoState ego_state;                   // frame's ego_state at frame time
+    std::vector<SeqDetection> detections; // detections in frame
+    std::vector<Cluster> clusters;        // collection of clusters in frame
+};
+
 } // namespace rt

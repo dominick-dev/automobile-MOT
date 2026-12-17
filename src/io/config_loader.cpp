@@ -5,6 +5,7 @@
 #include "rt/configs.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -19,9 +20,11 @@ namespace
 {
 
 // pass as the max when a value has no upper limit
-constexpr double kNoMax = std::numeric_limits<double>::infinity();
+constexpr double kNoMaxDouble = std::numeric_limits<double>::infinity();
+constexpr std::size_t kNoMaxInteger = std::numeric_limits<std::size_t>::max();
 
 constexpr std::string_view kMotionSection = "MotionConfig";
+constexpr std::string_view kClusterSection = "ClusterConfig";
 
 /* generic helpers */
 
@@ -84,15 +87,28 @@ const nlohmann::json& get_section(const nlohmann::json& data, std::string_view n
 
 // returns val as a double, throws if it isn't a JSON number
 [[nodiscard]]
-double read_number(std::string_view key, const nlohmann::json& val)
+double read_number_double(std::string_view key, const nlohmann::json& val)
 {
     if (!val.is_number())
     {
         throw std::runtime_error(std::format(
-            "ERROR: config_loader encountered wrong type for {}. Expected number, found {}", key,
+            "ERROR: config_loader encountered wrong type for {}. Expected double, found {}", key,
             val.type_name()));
     }
     return val.get<double>();
+}
+
+// returns val as an size_t, throws if it is non-negative
+[[nodiscard]]
+std::size_t read_number_integer(std::string_view key, const nlohmann::json& val)
+{
+    if (!val.is_number_unsigned())
+    {
+        throw std::runtime_error(std::format("ERROR: config_loader encountered wrong type for {}. "
+                                             "Expected non-negative integer, found {}",
+                                             key, val.type_name()));
+    }
+    return val.get<std::size_t>();
 }
 
 // throws unless min <= v <= max
@@ -106,10 +122,21 @@ void validate_range(std::string_view key, double v, double min, double max)
     }
 }
 
+// throws unless min <= v <= max
+void validate_range(std::string_view key, std::size_t v, std::size_t min, std::size_t max)
+{
+    if (v < min || v > max)
+    {
+        throw std::runtime_error(
+            std::format("ERROR: config_loader out of range parameter: {}={}, must be in [{}, {}]",
+                        key, v, min, max));
+    }
+}
+
 // returns section[key] as a double, it must exist, be a number, and be in [min, max]
 [[nodiscard]]
-double read_field(const nlohmann::json& section, std::string_view section_name,
-                  std::string_view key, double min, double max)
+double read_double(const nlohmann::json& section, std::string_view section_name,
+                   std::string_view key, double min, double max)
 {
     const std::string name = std::format("{}.{}", section_name, key);
 
@@ -119,7 +146,25 @@ double read_field(const nlohmann::json& section, std::string_view section_name,
             std::format("ERROR: config_loader missing required config: {}", name));
     }
 
-    const double v = read_number(name, section.at(key));
+    const double v = read_number_double(name, section.at(key));
+    validate_range(name, v, min, max);
+    return v;
+}
+
+// returns section[key] as an std::size_t, it must exist, be a whole number, and be in [min, max]
+[[nodiscard]]
+std::size_t read_integer(const nlohmann::json& section, std::string_view section_name,
+                         std::string_view key, std::size_t min, std::size_t max)
+{
+    const std::string name = std::format("{}.{}", section_name, key);
+
+    if (!section.contains(key))
+    {
+        throw std::runtime_error(
+            std::format("ERROR: config_loader missing required config: {}", name));
+    }
+
+    const std::size_t v = read_number_integer(name, section.at(key));
     validate_range(name, v, min, max);
     return v;
 }
@@ -131,7 +176,18 @@ void handle_motion(const nlohmann::json& section, rt::MotionConfig& cfg)
     reject_unknown_keys(section, kMotionSection, {"min_moving_vr"});
 
     // m/s
-    cfg.min_moving_vr = read_field(section, kMotionSection, "min_moving_vr", 0.0, kNoMax);
+    cfg.min_moving_vr = read_double(section, kMotionSection, "min_moving_vr", 0.0, kNoMaxDouble);
+}
+
+void handle_cluster(const nlohmann::json& section, rt::ClusterConfig& cfg)
+{
+    reject_unknown_keys(section, kClusterSection, {"eps_m", "min_pts"});
+
+    // meters
+    cfg.eps_m = read_double(section, kClusterSection, "eps_m", std::numeric_limits<double>::min(),
+                            kNoMaxDouble);
+    // # detections
+    cfg.min_pts = read_integer(section, kClusterSection, "min_pts", 1, kNoMaxInteger);
 }
 
 } // namespace
@@ -150,12 +206,13 @@ PipelineConfig load_cfg(const std::filesystem::path& config_path)
     }
 
     // add new sections to list
-    reject_unknown_keys(data, "config file", {kMotionSection});
+    reject_unknown_keys(data, "config file", {kMotionSection, kClusterSection});
 
     PipelineConfig cfg;
 
     // add handle_ for each new section
     handle_motion(get_section(data, kMotionSection), cfg.motion_cfg);
+    handle_cluster(get_section(data, kClusterSection), cfg.cluster_cfg);
 
     return cfg;
 }

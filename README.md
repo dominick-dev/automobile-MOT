@@ -30,10 +30,11 @@ export RT_DATA_DIR=/path/to/RadarScenes/data
 ## Run
 
 ```
-build/debug/run sequence_1
+build/debug/run sequence_1 config.json
 ```
 
 The argument is either a sequence name, looked up under `RT_DATA_DIR`, or a path to a sequence directory.
+Second argument is either the json name (ex. default) or the path to the json file
 
 ## Python
 
