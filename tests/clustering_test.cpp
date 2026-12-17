@@ -314,6 +314,23 @@ TEST(Clustering, MedianDoesNotReorderMembers)
     EXPECT_EQ(out.clusters[0].members, (Members{0, 1, 2}));
 }
 
+TEST(Clustering, EachClusterGetsItsOwnMedian)
+{
+    // the velocity buffer is reused across clusters: if it isn't emptied between them, the
+    // second cluster's median would be taken over {1, 2, 3, 10, 20} and come out as 3, not 15
+    const auto out = rt::cluster_detections(frame({
+                                                det(0.0, 0.0, 1.0),
+                                                det(1.0, 0.0, 2.0),
+                                                det(2.0, 0.0, 3.0),
+                                                det(100.0, 0.0, 10.0),
+                                                det(101.0, 0.0, 20.0),
+                                            }),
+                                            kDefaultCfg);
+    ASSERT_EQ(out.clusters.size(), 2U);
+    EXPECT_DOUBLE_EQ(out.clusters[0].vr_comp, 2.0);
+    EXPECT_DOUBLE_EQ(out.clusters[1].vr_comp, 15.0);
+}
+
 // ---------------------------------------------------------------------------
 // Determinism
 // ---------------------------------------------------------------------------
