@@ -3,7 +3,6 @@
 #include "rt/types.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <deque>
 #include <limits>
@@ -28,6 +27,7 @@ constexpr std::size_t kNoCluster = std::numeric_limits<std::size_t>::max();
 std::vector<std::vector<std::size_t>>
 generate_neighbor_list(const std::vector<rt::SeqDetection>& dets, const double eps_m)
 {
+    const double eps_sq = eps_m * eps_m;
     std::vector<std::vector<std::size_t>> neighbors(dets.size());
 
     // iterate through dets, hang onto curr idx
@@ -40,7 +40,10 @@ generate_neighbor_list(const std::vector<rt::SeqDetection>& dets, const double e
             const rt::SeqDetection& det2 = dets[j];
 
             // check distance between dets
-            if (std::hypot(det1.x_seq - det2.x_seq, det1.y_seq - det2.y_seq) <= eps_m)
+            const double dx = det1.x_seq - det2.x_seq;
+            const double dy = det1.y_seq - det2.y_seq;
+
+            if (((dx * dx) + (dy * dy)) <= eps_sq)
             {
                 // add j as a neighbor of i and vice-versa
                 neighbors[i].push_back(j);
@@ -127,12 +130,14 @@ void handle_edge_pts(const std::vector<rt::SeqDetection>& dets, const std::vecto
                 if (core_pts[nei])
                 {
                     // find closest one that is also a core point
-                    const auto dist = std::hypot(dets[i].x_seq - dets[nei].x_seq,
-                                                 dets[i].y_seq - dets[nei].y_seq);
+                    const double dx = dets[i].x_seq - dets[nei].x_seq;
+                    const double dy = dets[i].y_seq - dets[nei].y_seq;
 
-                    if (dist < curr_min)
+                    const double sq_dist = ((dx * dx) + (dy * dy));
+
+                    if (sq_dist < curr_min)
                     {
-                        curr_min = dist;
+                        curr_min = sq_dist;
                         nearest = nei;
                     }
                 }
