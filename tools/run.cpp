@@ -129,7 +129,7 @@ int run(int argc, char** argv)
     rt::PipelineConfig cfg{};
     try
     {
-        cfg = rt::load_cfg(config_path.value());
+        cfg = rt::load_cfg(*config_path);
     }
     catch (const std::exception& e)
     {

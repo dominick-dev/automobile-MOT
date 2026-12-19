@@ -25,6 +25,7 @@ frame), this file is correct.
 | Input           | Replayed in timestamp order as sensor scans and odometry samples; a frame is released once odometry reaches its end |
 | Static/moving   | Moving if \|`vr_comp`\| > 0.3 m/s; static detections are dropped    |
 | Clustering      | DBSCAN per frame on sequence-frame position: eps 2.5 m, min_pts 2 (counting the point itself), no velocity gate |
+| Tracking        | Constant-velocity Kalman filter in the sequence frame, predicted to the frame timestamp; starting values under "Tracking" |
 
 ## Two frames, two jobs
 
@@ -398,6 +399,95 @@ points land in one cluster and **missed** if all are noise.
   points that sit near each other. Clustering can't remove them; track
   confirmation (seen over several frames) has to.
 
+## Tracking
+
+Starting values for the tracker, from `python/analysis/tracker_analysis.py` on
+all 155 sequences. It rebuilds the pipeline's clusters in Python with the
+same settings, matching the C++ output to within 0.1 percentage points. Labels
+are used there only to score. The evaluation tunes these values.
+
+An average frame has 8.5 clusters: 5.6 hold only leaked static points and 2.9
+hold a real object. The tracker's main job is not confirming the false ones.
+
+### Confirmation
+
+A track is tentative until matched in M of its first N frames (M-of-N). The
+analysis follows a crude track from every cluster for 8 frames: nearest
+cluster in the gate, 40 m/s × elapsed + 1 m before it has a velocity, a fixed
+radius R1 around a constant-velocity prediction after.
+
+| Rule (R1 = 2 m) | Real starts confirmed | False starts confirmed | False confirmations / frame | Real: frames to confirm p50 / p90 |
+|-----------------|-----------------------|------------------------|-----------------------------|-----------------------------------|
+| 3-of-5          | 83%                   | 27%                    | 1.53                        | 2 / 3                             |
+| **4-of-5**      | **73%**               | **11%**                | **0.59**                    | **3 / 4**                         |
+| 5-of-6          | 68%                   | 6%                     | 0.36                        | 4 / 5                             |
+
+- **M-of-N alone can't remove false tracks.** Clutter is dense enough for a
+  false track to hop between leaked clusters for several frames. Stricter
+  rules mostly add delay, since a real object whose start fails gets a new
+  start next frame.
+- **The gate matters as much as the rule.** At 4-of-5, R1 = 1 m confirms 3%
+  of false starts and 3 m 20%. False tracks start at the first match, where
+  the velocity is unknown and the gate is large.
+- **Doppler separates false tracks; speed doesn't.** Hopping gives false
+  tracks made-up speeds (median 13.6 m/s vs 5.7 real), so "drop stationary
+  tracks" fails. The gap between predicted and measured Doppler is 2.0 m/s
+  median for real tracks and 6.5 m/s for false ones.
+- The crude tracks have fixed gates and no competition for clusters, so
+  compare rules against each other; a Kalman filter should do better.
+
+### Coasting and deletion
+
+| Class       | Missed-frame gap p99 | Clustered in < 3 frames | Never clustered |
+|-------------|----------------------|-------------------------|-----------------|
+| vehicle     | 3                    | 4.9%                    | 2.3%            |
+| two-wheeler | 4                    | 12.8%                   | 2.6%            |
+| pedestrian  | 7                    | 16.7%                   | 8.3%            |
+
+Deleting after about 5 missed frames (375 ms) covers 99% of vehicle gaps.
+Objects clustered in fewer than M frames can never be confirmed: a recall
+ceiling set by clustering, so evaluation should also report recall against
+trackable objects.
+
+### Noise
+
+Single-object clusters vs a reference trajectory (quadratic fit through the
+object's all-points centroid). σ is from the median absolute deviation;
+radial is along the line of sight from the ego, tangential across it.
+
+| Class       | Position σ radial / tangential | Doppler σ | Acceleration p90 | Speed p99 / max |
+|-------------|--------------------------------|-----------|------------------|-----------------|
+| vehicle     | 0.25 / 0.21 m                  | 0.60 m/s  | 3.1 m/s²         | 22 / 44 m/s     |
+| two-wheeler | 0.12 / 0.09 m                  | 0.30 m/s  | 2.4 m/s²         | 12 / 29 m/s     |
+| pedestrian  | 0.10 / 0.15 m                  | 0.27 m/s  | 1.1 m/s²         | 2.5 / 17 m/s    |
+
+- **Fragments are much worse:** 2.4 m radial σ for part-vehicle clusters
+  (8.5 m p99 overall), and a split vehicle can confirm a duplicate track.
+- **Tangential error grows with range**, e.g. pedestrians 0.11 m at 0–20 m to
+  0.40 m beyond 80 m.
+- **Doppler:** `vr_comp` equals velocity projected on the unit vector from the
+  ego to the cluster (the opposite sign fits 10–35× worse). It's about 10×
+  more precise than a one-frame two-point velocity (≈ 4.7 m/s), but heavy
+  tailed (vehicle p99 31 m/s), so it needs its own gate.
+- **Acceleration** is from a 2 s fit; a 1 s fit reads about 2.5× higher from
+  centroid jitter. The pipeline has no class labels, so one process noise,
+  sized for vehicles, covers all classes.
+- **Prediction time:** a cluster's time is within 35.5 ms (p99) of the frame
+  timestamp, 0.5 m of travel at p99, so tracks are predicted to the frame
+  timestamp.
+
+### Starting values
+
+| Setting      | Value                                                              |
+|--------------|--------------------------------------------------------------------|
+| Model        | Constant velocity, [x, y, vx, vy] in the sequence frame; σa ≈ 2.5 m/s² |
+| Measurement  | Position σ ≈ 0.3 m per axis; Mahalanobis gate                      |
+| New track    | Position from the cluster; velocity 0 with σ ≈ 10 m/s              |
+| Association  | One-to-one (global nearest neighbour)                              |
+| Confirmation | 4-of-5; tentative tracks deleted once they can't reach it          |
+| Deletion     | After about 5 missed frames in a row                               |
+| Doppler      | σ ≈ 0.5 m/s with its own gate, added after the position-only baseline is evaluated |
+
 ## Latency
 
 Batching into 75 ms frames means a frame can be processed only after its
@@ -452,6 +542,7 @@ cannot use them. `label_id` 11 is the static-environment class.
    choose deliberately before writing the output format.
 2. **Radial skew correction.** Adopt the Doppler-based correction under
    "Target-motion skew" only if clustering results show the spread matters.
-3. **Track confirmation.** About two of every three clusters are leaked static
-   points (see "Clustering"). Measure how long those false clusters persist
-   across frames before choosing how many frames a track must be seen in.
+3. **Track confirmation values.** The approach is settled (see "Tracking"):
+   M-of-N confirmation, then a Doppler consistency check, since M-of-N alone
+   leaves false tracks. The exact M, N and gate size should be tuned on the
+   evaluation's false-track rate and time to confirm.
