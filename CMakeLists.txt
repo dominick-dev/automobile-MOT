@@ -41,6 +41,7 @@ add_library(rt
   src/motion/motion_classification.cpp
   src/io/config_loader.cpp
   src/cluster/clustering.cpp
+  src/track/kalman_filter.cpp
 )
 
 target_include_directories(rt
@@ -59,7 +60,7 @@ target_compile_options(rt PRIVATE -Wall -Wextra -Wpedantic)
 
 # executable
 add_executable(run tools/run.cpp)
-add_executable(rt_tests tests/loader_test.cpp tests/assembler_test.cpp tests/geometry_test.cpp tests/angles_test.cpp tests/motion_classification_test.cpp tests/config_loader_test.cpp tests/clustering_test.cpp)
+add_executable(rt_tests tests/loader_test.cpp tests/assembler_test.cpp tests/geometry_test.cpp tests/angles_test.cpp tests/motion_classification_test.cpp tests/config_loader_test.cpp tests/clustering_test.cpp tests/kalman_filter_test.cpp)
 
 target_link_libraries(run PRIVATE rt)
 target_compile_options(run PRIVATE -Wall -Wextra -Wpedantic)

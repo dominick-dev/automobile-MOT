@@ -25,6 +25,7 @@ constexpr std::size_t kNoMaxInteger = std::numeric_limits<std::size_t>::max();
 
 constexpr std::string_view kMotionSection = "MotionConfig";
 constexpr std::string_view kClusterSection = "ClusterConfig";
+constexpr std::string_view kTrackerSection = "TrackerConfig";
 
 /* generic helpers */
 
@@ -190,6 +191,22 @@ void handle_cluster(const nlohmann::json& section, rt::ClusterConfig& cfg)
     cfg.min_pts = read_integer(section, kClusterSection, "min_pts", 1, kNoMaxInteger);
 }
 
+void handle_tracker(const nlohmann::json& section, rt::TrackerConfig& cfg)
+{
+    reject_unknown_keys(section, kTrackerSection, {"sigma_accel", "sigma_pos", "sigma_vel_init"});
+
+    // a zero sigma makes a covariance singular, so each must be strictly positive
+    constexpr double kMinSigma = std::numeric_limits<double>::min();
+
+    // m/s^2
+    cfg.sigma_accel = read_double(section, kTrackerSection, "sigma_accel", kMinSigma, kNoMaxDouble);
+    // meters
+    cfg.sigma_pos = read_double(section, kTrackerSection, "sigma_pos", kMinSigma, kNoMaxDouble);
+    // m/s
+    cfg.sigma_vel_init =
+        read_double(section, kTrackerSection, "sigma_vel_init", kMinSigma, kNoMaxDouble);
+}
+
 } // namespace
 
 namespace rt
@@ -206,13 +223,14 @@ PipelineConfig load_cfg(const std::filesystem::path& config_path)
     }
 
     // add new sections to list
-    reject_unknown_keys(data, "config file", {kMotionSection, kClusterSection});
+    reject_unknown_keys(data, "config file", {kMotionSection, kClusterSection, kTrackerSection});
 
     PipelineConfig cfg;
 
     // add handle_ for each new section
     handle_motion(get_section(data, kMotionSection), cfg.motion_cfg);
     handle_cluster(get_section(data, kClusterSection), cfg.cluster_cfg);
+    handle_tracker(get_section(data, kTrackerSection), cfg.tracker_cfg);
 
     return cfg;
 }
