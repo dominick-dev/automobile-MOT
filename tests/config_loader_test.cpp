@@ -19,12 +19,22 @@ namespace
 // other section stays valid, and a failure can only come from the thing under test.
 constexpr std::string_view kValidMotion = R"({"min_moving_vr": 0.3})";
 constexpr std::string_view kValidCluster = R"({"eps_m": 2.5, "min_pts": 2})";
+constexpr std::string_view kValidTracker =
+    R"({"sigma_accel": 2.5, "sigma_pos": 0.3, "sigma_vel_init": 10.0})";
 
 // Builds a full config file from one JSON value per section.
 std::string make_cfg(std::string_view motion = kValidMotion,
-                     std::string_view cluster = kValidCluster)
+                     std::string_view cluster = kValidCluster,
+                     std::string_view tracker = kValidTracker)
 {
-    return std::format(R"({{"MotionConfig": {}, "ClusterConfig": {}}})", motion, cluster);
+    return std::format(R"({{"MotionConfig": {}, "ClusterConfig": {}, "TrackerConfig": {}}})",
+                       motion, cluster, tracker);
+}
+
+// Builds a full config file whose TrackerConfig is `tracker`, every other section valid.
+std::string make_tracker_cfg(std::string_view tracker)
+{
+    return make_cfg(kValidMotion, kValidCluster, tracker);
 }
 
 // Gives each test its own empty scratch directory, removed afterwards.
@@ -85,6 +95,9 @@ TEST_F(ConfigLoaderTest, LoadsValidConfig)
     EXPECT_DOUBLE_EQ(cfg.motion_cfg.min_moving_vr, 0.3);
     EXPECT_DOUBLE_EQ(cfg.cluster_cfg.eps_m, 2.5);
     EXPECT_EQ(cfg.cluster_cfg.min_pts, 2U);
+    EXPECT_DOUBLE_EQ(cfg.tracker_cfg.sigma_accel, 2.5);
+    EXPECT_DOUBLE_EQ(cfg.tracker_cfg.sigma_pos, 0.3);
+    EXPECT_DOUBLE_EQ(cfg.tracker_cfg.sigma_vel_init, 10.0);
 }
 
 TEST_F(ConfigLoaderTest, ThrowsOnMissingFile)
@@ -109,22 +122,26 @@ TEST_F(ConfigLoaderTest, ThrowsOnMissingSection)
     expect_load_throws(write_cfg("{}"), "missing required section: MotionConfig");
     expect_load_throws(write_cfg(std::format(R"({{"MotionConfig": {}}})", kValidMotion)),
                        "missing required section: ClusterConfig");
+    expect_load_throws(write_cfg(std::format(R"({{"MotionConfig": {}, "ClusterConfig": {}}})",
+                                             kValidMotion, kValidCluster)),
+                       "missing required section: TrackerConfig");
 }
 
 TEST_F(ConfigLoaderTest, ThrowsOnUnknownSection)
 {
-    expect_load_throws(write_cfg(std::format(
-                           R"({{"MotionConfig": {}, "ClusterConfig": {}, "MotoinConfig": {{}}}})",
-                           kValidMotion, kValidCluster)),
+    expect_load_throws(write_cfg(std::format(R"({{"MotionConfig": {}, "ClusterConfig": {}, )"
+                                             R"("TrackerConfig": {}, "MotoinConfig": {{}}}})",
+                                             kValidMotion, kValidCluster, kValidTracker)),
                        "unknown key in config file: MotoinConfig");
 }
 
 TEST_F(ConfigLoaderTest, MisspelledSectionReportsTypoNotMissing)
 {
     // the motion section is misspelled: the error should name the typo, not the missing section
-    expect_load_throws(write_cfg(std::format(R"({{"MotoinConfig": {}, "ClusterConfig": {}}})",
-                                             kValidMotion, kValidCluster)),
-                       "unknown key in config file: MotoinConfig");
+    expect_load_throws(
+        write_cfg(std::format(R"({{"MotoinConfig": {}, "ClusterConfig": {}, "TrackerConfig": {}}})",
+                              kValidMotion, kValidCluster, kValidTracker)),
+        "unknown key in config file: MotoinConfig");
 }
 
 TEST_F(ConfigLoaderTest, ThrowsOnNonObjectSection)
@@ -135,6 +152,7 @@ TEST_F(ConfigLoaderTest, ThrowsOnNonObjectSection)
                        "expected ClusterConfig to be an object");
     expect_load_throws(write_cfg(make_cfg(kValidMotion, "[1]")),
                        "expected ClusterConfig to be an object");
+    expect_load_throws(write_cfg(make_tracker_cfg("5")), "expected TrackerConfig to be an object");
 }
 
 // ---------------------------------------------------------------------------
@@ -280,4 +298,48 @@ TEST_F(ConfigLoaderTest, MinPtsKeepsLargeValuesExact)
     const auto cfg = rt::load_cfg(
         write_cfg(make_cfg(kValidMotion, R"({"eps_m": 2.5, "min_pts": 99999999999})")));
     EXPECT_EQ(cfg.cluster_cfg.min_pts, 99999999999U);
+}
+
+// ---------------------------------------------------------------------------
+// TrackerConfig
+// ---------------------------------------------------------------------------
+
+TEST_F(ConfigLoaderTest, ThrowsOnMissingTrackerKeys)
+{
+    expect_load_throws(write_cfg(make_tracker_cfg(R"({"sigma_pos": 0.3, "sigma_vel_init": 10})")),
+                       "missing required config: TrackerConfig.sigma_accel");
+    expect_load_throws(write_cfg(make_tracker_cfg(R"({"sigma_accel": 2.5, "sigma_vel_init": 10})")),
+                       "missing required config: TrackerConfig.sigma_pos");
+    expect_load_throws(write_cfg(make_tracker_cfg(R"({"sigma_accel": 2.5, "sigma_pos": 0.3})")),
+                       "missing required config: TrackerConfig.sigma_vel_init");
+}
+
+TEST_F(ConfigLoaderTest, ThrowsOnUnknownTrackerKey)
+{
+    expect_load_throws(
+        write_cfg(make_tracker_cfg(
+            R"({"sigma_accel": 2.5, "sigma_pos": 0.3, "sigma_vel_init": 10, "sigma_vel": 5})")),
+        "unknown key in TrackerConfig: sigma_vel");
+}
+
+TEST_F(ConfigLoaderTest, TrackerSigmasMustBeAboveZero)
+{
+    // a zero sigma makes a covariance singular, so every sigma must be strictly positive
+    expect_load_throws(write_cfg(make_tracker_cfg(
+                           R"({"sigma_accel": 0, "sigma_pos": 0.3, "sigma_vel_init": 10})")),
+                       "out of range parameter: TrackerConfig.sigma_accel=0");
+    expect_load_throws(write_cfg(make_tracker_cfg(
+                           R"({"sigma_accel": 2.5, "sigma_pos": 0, "sigma_vel_init": 10})")),
+                       "out of range parameter: TrackerConfig.sigma_pos=0");
+    expect_load_throws(write_cfg(make_tracker_cfg(
+                           R"({"sigma_accel": 2.5, "sigma_pos": 0.3, "sigma_vel_init": -1})")),
+                       "out of range parameter: TrackerConfig.sigma_vel_init=-1");
+}
+
+TEST_F(ConfigLoaderTest, ThrowsOnWrongTypeTrackerSigma)
+{
+    const auto path = write_cfg(
+        make_tracker_cfg(R"({"sigma_accel": "2.5", "sigma_pos": 0.3, "sigma_vel_init": 10})"));
+    expect_load_throws(path, "wrong type for TrackerConfig.sigma_accel");
+    expect_load_throws(path, "found string");
 }

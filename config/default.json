@@ -5,5 +5,10 @@
   "ClusterConfig": {
     "eps_m": 2.5,
     "min_pts": 2
+  },
+  "TrackerConfig": {
+    "sigma_accel": 2.5,
+    "sigma_pos": 0.3,
+    "sigma_vel_init": 10
   }
 }
