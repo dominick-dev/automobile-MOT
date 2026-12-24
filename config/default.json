@@ -9,6 +9,10 @@
   "TrackerConfig": {
     "sigma_accel": 2.5,
     "sigma_pos": 0.3,
-    "sigma_vel_init": 10
+    "sigma_vel_init": 10,
+    "gate_threshold": 9.21,
+    "confirm_hits": 4,
+    "confirm_window": 5,
+    "misses_before_delete": 5
   }
 }
