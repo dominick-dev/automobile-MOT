@@ -43,6 +43,7 @@ add_library(rt
   src/cluster/clustering.cpp
   src/track/kalman_filter.cpp
   src/track/association.cpp
+  src/track/tracker.cpp
 )
 
 target_include_directories(rt
@@ -61,7 +62,7 @@ target_compile_options(rt PRIVATE -Wall -Wextra -Wpedantic)
 
 # executable
 add_executable(run tools/run.cpp)
-add_executable(rt_tests tests/loader_test.cpp tests/assembler_test.cpp tests/geometry_test.cpp tests/angles_test.cpp tests/motion_classification_test.cpp tests/config_loader_test.cpp tests/clustering_test.cpp tests/kalman_filter_test.cpp tests/association_test.cpp)
+add_executable(rt_tests tests/loader_test.cpp tests/assembler_test.cpp tests/geometry_test.cpp tests/angles_test.cpp tests/motion_classification_test.cpp tests/config_loader_test.cpp tests/clustering_test.cpp tests/kalman_filter_test.cpp tests/association_test.cpp tests/tracker_test.cpp)
 
 target_link_libraries(run PRIVATE rt)
 target_compile_options(run PRIVATE -Wall -Wextra -Wpedantic)
@@ -69,5 +70,7 @@ target_compile_options(run PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(rt_tests SYSTEM PRIVATE ${highfive_SOURCE_DIR}/include)
 target_link_libraries(rt_tests PRIVATE rt HDF5::HDF5 GTest::gtest_main)
 target_compile_options(rt_tests PRIVATE -Wall -Wextra -Wpedantic)
+# lets the tests load the real config/default.json
+target_compile_definitions(rt_tests PRIVATE RT_CONFIG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/config")
 
 gtest_discover_tests(rt_tests)

@@ -15,6 +15,15 @@ struct TrackerConfig
     // standard deviation of a new track's velocity, which starts at 0, in m/s
     // larger lets the first few measurements set the velocity faster
     double sigma_vel_init{};
+
+    // largest kf::gate_distance at which a track and cluster can be matched
+    double gate_threshold{};
+    // hits needed to qualify a new track
+    std::size_t confirm_hits{};
+    // frames to get them in
+    std::size_t confirm_window{};
+    // misses in a row before track is deleted
+    std::size_t misses_before_delete{};
 };
 
 struct ClusterConfig

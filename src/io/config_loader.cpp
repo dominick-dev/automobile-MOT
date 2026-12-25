@@ -193,7 +193,16 @@ void handle_cluster(const nlohmann::json& section, rt::ClusterConfig& cfg)
 
 void handle_tracker(const nlohmann::json& section, rt::TrackerConfig& cfg)
 {
-    reject_unknown_keys(section, kTrackerSection, {"sigma_accel", "sigma_pos", "sigma_vel_init"});
+    reject_unknown_keys(section, kTrackerSection,
+                        {
+                            "sigma_accel",
+                            "sigma_pos",
+                            "sigma_vel_init",
+                            "gate_threshold",
+                            "confirm_hits",
+                            "confirm_window",
+                            "misses_before_delete",
+                        });
 
     // a zero sigma makes a covariance singular, so each must be strictly positive
     constexpr double kMinSigma = std::numeric_limits<double>::min();
@@ -205,6 +214,23 @@ void handle_tracker(const nlohmann::json& section, rt::TrackerConfig& cfg)
     // m/s
     cfg.sigma_vel_init =
         read_double(section, kTrackerSection, "sigma_vel_init", kMinSigma, kNoMaxDouble);
+
+    cfg.gate_threshold =
+        read_double(section, kTrackerSection, "gate_threshold", kMinSigma, kNoMaxDouble);
+    // count
+    cfg.confirm_hits = read_integer(section, kTrackerSection, "confirm_hits", 1, kNoMaxInteger);
+    // count
+    cfg.confirm_window = read_integer(section, kTrackerSection, "confirm_window", 1, kNoMaxInteger);
+    // count
+    cfg.misses_before_delete =
+        read_integer(section, kTrackerSection, "misses_before_delete", 1, kNoMaxInteger);
+
+    if (cfg.confirm_hits > cfg.confirm_window)
+    {
+        throw std::runtime_error(
+            std::format("ERROR: config_loader encountered confirm_hits ({}) > confirm_window ({})",
+                        cfg.confirm_hits, cfg.confirm_window));
+    }
 }
 
 } // namespace
