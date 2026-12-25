@@ -46,19 +46,30 @@ add_library(rt
   src/track/tracker.cpp
 )
 
+add_library(rt_eval
+  src/eval/truth.cpp
+)
+
 target_include_directories(rt
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 target_include_directories(rt SYSTEM PRIVATE ${highfive_SOURCE_DIR}/include)
+target_include_directories(rt_eval SYSTEM PRIVATE ${highfive_SOURCE_DIR}/include)
 
 target_link_libraries(rt
   PUBLIC Eigen3::Eigen
   PRIVATE HDF5::HDF5 nlohmann_json::nlohmann_json
 )
 
+target_link_libraries(rt_eval
+  PUBLIC rt
+  PRIVATE HDF5::HDF5 nlohmann_json::nlohmann_json
+)
+
 target_compile_options(rt PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_options(rt_eval PRIVATE -Wall -Wextra -Wpedantic)
 
 # executable
 add_executable(run tools/run.cpp)
