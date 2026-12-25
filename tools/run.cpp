@@ -8,6 +8,7 @@
 #include "rt/io/config_loader.hpp"
 #include "rt/io/loader.hpp"
 #include "rt/motion/motion_classification.hpp"
+#include "rt/track/tracker.hpp"
 #include "rt/types.hpp"
 
 #include <cstdlib>
@@ -149,6 +150,9 @@ int run(int argc, char** argv)
     // init FrameAssembler
     rt::FrameAssembler assembler;
 
+    // init tracker
+    rt::Tracker tracker(cfg.tracker_cfg);
+
     // main loop, consume sensor messages one by one and process
     while (auto curr_msg = source.next())
     {
@@ -159,6 +163,8 @@ int run(int argc, char** argv)
             rt::SeqFrame mot_frame = rt::classify_motion(std::move(seq_frame), cfg.motion_cfg);
             rt::ClusterFrame clusters =
                 rt::cluster_detections(std::move(mot_frame), cfg.cluster_cfg);
+            rt::TrackFrame trk_frame = tracker.process(clusters);
+            std::cout << "trk_frame: " << trk_frame.frame_idx << "\n";
         }
     }
 

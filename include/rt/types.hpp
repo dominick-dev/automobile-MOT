@@ -123,4 +123,23 @@ struct ClusterFrame
     std::vector<Cluster> clusters;        // collection of clusters in frame
 };
 
+/* Tracker Types */
+struct TrackedObject
+{
+    std::int64_t obj_id{};         // unique id assigned to given object
+    double x_seq{};                // x pos in sequence frame, meters
+    double y_seq{};                // y pos in sequence frame, meters
+    double vx{};                   // velocity in x direction, m/s
+    double vy{};                   // velocity in y direction, m/s
+    std::size_t misses_in_a_row{}; // curr misses in a row count
+};
+
+struct TrackFrame
+{
+    std::int64_t frame_idx{};                // frame counter, zero indexed
+    double frame_time{};                     // overall frame time, seconds
+    EgoState ego_state;                      // frame's ego_state at frame time
+    std::vector<TrackedObject> tracked_objs; // tracked objects in this frame
+};
+
 } // namespace rt
