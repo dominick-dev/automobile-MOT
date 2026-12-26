@@ -1,15 +1,10 @@
 // Command-line entry point: resolves a RadarScenes sequence and runs it through the pipeline
 // Usage: run <sequence> <config>
 
-#include "rt/cluster/clustering.hpp"
 #include "rt/configs.hpp"
-#include "rt/frame/frame_assembler.hpp"
-#include "rt/geometry/geometry.hpp"
 #include "rt/io/config_loader.hpp"
 #include "rt/io/loader.hpp"
-#include "rt/motion/motion_classification.hpp"
-#include "rt/track/tracker.hpp"
-#include "rt/types.hpp"
+#include "rt/pipeline.hpp"
 
 #include <cstdlib>
 #include <exception>
@@ -17,7 +12,6 @@
 #include <iostream>
 #include <optional>
 #include <string>
-#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -145,28 +139,14 @@ int run(int argc, char** argv)
     const auto sensors = rt::load_sensor_data(sensors_path);
     std::cout << "sensors loaded!" << "\n";
 
-    rt::RadarScenesSource source(h5_path);
+    const rt::RunInfo info = rt::pipeline(h5_path, sensors, cfg);
 
-    // init FrameAssembler and tracker
-    rt::FrameAssembler assembler;
-    rt::Tracker tracker(cfg.tracker_cfg);
-
-    // main loop, consume sensor messages one by one and process
-    while (auto curr_msg = source.next())
+    for (const auto& frame : info.frames)
     {
-        assembler.push(std::move(*curr_msg));
-        while (auto raw_frame = assembler.pop_ready())
-        {
-            rt::SeqFrame seq_frame = rt::process_geometry(*raw_frame, sensors);
-            rt::SeqFrame mot_frame = rt::classify_motion(std::move(seq_frame), cfg.motion_cfg);
-            rt::ClusterFrame clusters =
-                rt::cluster_detections(std::move(mot_frame), cfg.cluster_cfg);
-            rt::TrackFrame trk_frame = tracker.process(clusters);
-            std::cout << "trk_frame: " << trk_frame.frame_idx << "\n";
-        }
+        std::cout << "frame_idx: " << frame.frame_idx << "\n";
     }
 
-    std::cout << "dropped frames: " << assembler.dropped_frames() << "\n";
+    std::cout << "dropped frames: " << info.dropped_frames << "\n";
 
     return 0;
 }
