@@ -534,6 +534,20 @@ cannot use them. `label_id` 11 is the static-environment class.
 - **Eval mode** loads a separate struct that includes them, used only by
   `eval/metrics.cpp` to score tracks against ground truth.
 
+### Ground truth
+
+`src/eval/truth.cpp` turns the labels into each object's position in every
+frame. It is built as `rt_eval`, a library the pipeline never links to.
+
+- **Frames** are numbered like the pipeline's, from the first radar point of
+  any kind, static included, so `frame_idx` matches the tracker's output.
+- **Position** is the mean `x_seq`, `y_seq` of the object's points in that
+  frame, before any motion filter. Static and non-finite points are skipped.
+- **Gaps** of up to 10 frames (0.75 s) are filled with a straight line and
+  marked `filled`, so coasting through them isn't penalized. That covers 99.7%
+  of gaps, typically within 0.3 m. Longer gaps stay empty, and nothing is
+  filled before an object's first frame or after its last.
+
 ## Open decisions
 
 1. **Output velocity.** Report either the object's over-ground velocity

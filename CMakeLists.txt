@@ -46,29 +46,40 @@ add_library(rt
   src/track/tracker.cpp
 )
 
+add_library(rt_eval
+  src/eval/truth.cpp
+)
+
 target_include_directories(rt
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 target_include_directories(rt SYSTEM PRIVATE ${highfive_SOURCE_DIR}/include)
+target_include_directories(rt_eval SYSTEM PRIVATE ${highfive_SOURCE_DIR}/include)
 
 target_link_libraries(rt
   PUBLIC Eigen3::Eigen
   PRIVATE HDF5::HDF5 nlohmann_json::nlohmann_json
 )
 
+target_link_libraries(rt_eval
+  PUBLIC rt
+  PRIVATE HDF5::HDF5 nlohmann_json::nlohmann_json
+)
+
 target_compile_options(rt PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_options(rt_eval PRIVATE -Wall -Wextra -Wpedantic)
 
 # executable
 add_executable(run tools/run.cpp)
-add_executable(rt_tests tests/loader_test.cpp tests/assembler_test.cpp tests/geometry_test.cpp tests/angles_test.cpp tests/motion_classification_test.cpp tests/config_loader_test.cpp tests/clustering_test.cpp tests/kalman_filter_test.cpp tests/association_test.cpp tests/tracker_test.cpp)
+add_executable(rt_tests tests/loader_test.cpp tests/assembler_test.cpp tests/geometry_test.cpp tests/angles_test.cpp tests/motion_classification_test.cpp tests/config_loader_test.cpp tests/clustering_test.cpp tests/kalman_filter_test.cpp tests/association_test.cpp tests/tracker_test.cpp tests/truth_test.cpp tests/label_loader_test.cpp)
 
 target_link_libraries(run PRIVATE rt)
 target_compile_options(run PRIVATE -Wall -Wextra -Wpedantic)
 
 target_include_directories(rt_tests SYSTEM PRIVATE ${highfive_SOURCE_DIR}/include)
-target_link_libraries(rt_tests PRIVATE rt HDF5::HDF5 GTest::gtest_main)
+target_link_libraries(rt_tests PRIVATE rt rt_eval HDF5::HDF5 GTest::gtest_main)
 target_compile_options(rt_tests PRIVATE -Wall -Wextra -Wpedantic)
 # lets the tests load the real config/default.json
 target_compile_definitions(rt_tests PRIVATE RT_CONFIG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/config")

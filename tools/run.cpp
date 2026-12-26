@@ -147,10 +147,8 @@ int run(int argc, char** argv)
 
     rt::RadarScenesSource source(h5_path);
 
-    // init FrameAssembler
+    // init FrameAssembler and tracker
     rt::FrameAssembler assembler;
-
-    // init tracker
     rt::Tracker tracker(cfg.tracker_cfg);
 
     // main loop, consume sensor messages one by one and process
