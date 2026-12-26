@@ -1,3 +1,6 @@
+// Clustering: groups each frame's moving detections into objects with DBSCAN, by position only.
+// Detections that aren't close enough to any group are left out as noise.
+
 #include "rt/cluster/clustering.hpp"
 #include "rt/configs.hpp"
 #include "rt/types.hpp"

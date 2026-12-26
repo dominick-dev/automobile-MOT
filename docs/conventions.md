@@ -233,7 +233,7 @@ interfaces enforce this, so no stage can look ahead by accident.
 ```
 radar_data.h5 -> Source          emits one message per next() call
               -> FrameAssembler  releases one completed frame at a time
-              -> geometry -> clustering -> tracking
+              -> geometry -> motion -> clustering -> tracking
 ```
 
 **Source.** Reads the `radar_data` and `odometry` tables into memory, one
@@ -270,15 +270,18 @@ must drop the same frames per sequence as `check_conventions.py` reports.
 assembler work in raw `int64` µs; times become `double` seconds from `t0`
 when a frame is released.
 
-**Driver loop.** Single-threaded and deterministic, so evaluation is
-reproducible:
+**Driver loop.** `pipeline()` in `src/pipeline.cpp`, shared by `run` and
+`eval`. Single-threaded and deterministic, so evaluation is reproducible:
 
 ```cpp
 while (auto msg = source.next()) {
     assembler.push(std::move(*msg));
-    while (auto frame = assembler.pop_ready()) pipeline.process(*frame);
+    while (auto raw = assembler.pop_ready()) {
+        auto moving = classify_motion(process_geometry(*raw, sensors), cfg.motion_cfg);
+        auto clusters = cluster_detections(std::move(moving), cfg.cluster_cfg);
+        info.frames.push_back(tracker.process(clusters));
+    }
 }
-assembler.finish();
 ```
 
 **`scenes.json`** is not a pipeline input: it is an index built after
@@ -531,8 +534,8 @@ cannot use them. `label_id` 11 is the static-environment class.
 - **Run mode** loads a `Detection` struct with no label fields. HDF5 never
   copies those bytes into the process, which makes the separation structural
   rather than a filter that could be bypassed.
-- **Eval mode** loads a separate struct that includes them, used only by
-  `eval/metrics.cpp` to score tracks against ground truth.
+- **Eval mode** loads a separate struct that includes them, used only in
+  `src/eval` to build the ground truth and score tracks against it.
 
 ### Ground truth
 
@@ -547,6 +550,26 @@ frame. It is built as `rt_eval`, a library the pipeline never links to.
   marked `filled`, so coasting through them isn't penalized. That covers 99.7%
   of gaps, typically within 0.3 m. Longer gaps stay empty, and nothing is
   filled before an object's first frame or after its last.
+
+### Scoring
+
+`src/eval/metrics.cpp` pairs tracks with real objects in each frame, one to
+one and at most 2 m apart. Pairs carry over from the previous frame while they
+stay within 2 m, so two close objects don't swap tracks over noise.
+
+- Any track left without an object is false, even if it's a second track on
+  the same car.
+- An id switch is when an object is found by a different track than last time,
+  even after a gap.
+- MOTA is 1 − (missed + false + id switches) / object positions. It goes
+  negative when there are more mistakes than objects.
+- To combine sequences, add up the counts first. Don't average the results.
+
+Tune on the `train` sequences and save `validation` for the final score.
+
+Baseline before Doppler, all 129 training sequences with `default.json`:
+66.3% recall, 1.79 false tracks per frame, 0.43 m mean error, 14.6 frames to
+find an object, 0.195 MOTA.
 
 ## Open decisions
 
