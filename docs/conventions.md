@@ -487,7 +487,7 @@ radial is along the line of sight from the ego, tangential across it.
 | Measurement  | Position σ ≈ 0.3 m per axis; Mahalanobis gate                      |
 | New track    | Position from the cluster; velocity 0 with σ ≈ 10 m/s              |
 | Association  | One-to-one (global nearest neighbour)                              |
-| Confirmation | 4-of-5; tentative tracks deleted once they can't reach it          |
+| Confirmation | 5-of-5 (tuned from 4-of-5, see "Scoring"); deleted on the first miss |
 | Deletion     | After about 5 missed frames in a row                               |
 | Doppler      | σ ≈ 0.5 m/s with its own gate, added after the position-only baseline is evaluated |
 
@@ -568,8 +568,13 @@ stay within 2 m, so two close objects don't swap tracks over noise.
 Tune on the `train` sequences and save `validation` for the final score.
 
 Baseline before Doppler, all 129 training sequences with `default.json`:
-66.3% recall, 1.79 false tracks per frame, 0.43 m mean error, 14.6 frames to
-find an object, 0.195 MOTA.
+59.7% recall, 0.74 false tracks per frame, 0.41 m mean error, 20.6 frames to
+find an object, 0.400 MOTA.
+
+That's with 5-of-5 confirmation. 4-of-5 found objects 6 frames sooner and had
+66.3% recall, but 1.79 false tracks per frame and 0.195 MOTA: too much clutter
+got confirmed, then coasted. Stricter rules gain a little more MOTA but find
+objects too late. Tune this again once Doppler is in.
 
 ## Open decisions
 
