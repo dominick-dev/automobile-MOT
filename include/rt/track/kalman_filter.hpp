@@ -22,6 +22,12 @@ struct Innovation
     Eigen::Matrix2d S{Eigen::Matrix2d::Zero()}; // expected spread of y, m^2
 };
 
+// corrects s with a cluster's vr_comp, or returns it unchanged if vr is too far off to trust
+// line_of_sight is a unit vector from the car to the cluster
+[[nodiscard]]
+State update_doppler(const State& s, double vr, const Eigen::Vector2d& line_of_sight,
+                     const TrackerConfig& cfg);
+
 // new track from its first cluster position z (m, seq frame) at time t_s
 [[nodiscard]]
 State init(const Eigen::Vector2d& z, double t_s, const TrackerConfig& cfg);
