@@ -7,12 +7,14 @@
     "min_pts": 2
   },
   "TrackerConfig": {
-    "sigma_accel": 2.5,
+    "sigma_accel": 5,
     "sigma_pos": 0.3,
     "sigma_vel_init": 10,
-    "gate_threshold": 9.21,
-    "confirm_hits": 5,
-    "confirm_window": 5,
-    "misses_before_delete": 5
+    "gate_threshold": 7.5,
+    "sigma_doppler": 1.0,
+    "doppler_gate": 9.0,
+    "confirm_hits": 6,
+    "confirm_window": 7,
+    "misses_before_delete": 6
   }
 }
