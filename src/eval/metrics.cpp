@@ -1,5 +1,5 @@
-// Metrics: scores the tracker by pairing its tracks with the real objects in every frame.
-// The rules are under "Scoring" in docs/conventions.md.
+// Metrics: scores the tracker by pairing its tracks with the real objects in every frame
+// The rules are under "Scoring" in docs/conventions.md
 
 #include "rt/eval/metrics.hpp"
 #include "rt/eval/truth.hpp"
