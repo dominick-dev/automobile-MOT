@@ -483,13 +483,13 @@ radial is along the line of sight from the ego, tangential across it.
 
 | Setting      | Value                                                              |
 |--------------|--------------------------------------------------------------------|
-| Model        | Constant velocity, [x, y, vx, vy] in the sequence frame; σa ≈ 2.5 m/s² |
-| Measurement  | Position σ ≈ 0.3 m per axis; Mahalanobis gate                      |
-| New track    | Position from the cluster; velocity 0 with σ ≈ 10 m/s              |
+| Model        | Constant velocity, [x, y, vx, vy] in the sequence frame; σa = 5 m/s² |
+| Measurement  | Position σ ≈ 0.3 m per axis; squared Mahalanobis gate of 7.5       |
+| New track    | Position from the cluster; velocity 0 with σ ≈ 10 m/s, then corrected by its Doppler |
 | Association  | One-to-one (global nearest neighbour)                              |
-| Confirmation | 4-of-5; tentative tracks deleted once they can't reach it          |
-| Deletion     | After about 5 missed frames in a row                               |
-| Doppler      | σ ≈ 0.5 m/s with its own gate, added after the position-only baseline is evaluated |
+| Confirmation | 6-of-7 (tuned, see "Scoring"); deleted on the second miss          |
+| Deletion     | After 6 missed frames in a row                                     |
+| Doppler      | Corrects the velocity after each position update; σ = 1 m/s, ignored beyond 3σ |
 
 ## Latency
 
@@ -567,9 +567,21 @@ stay within 2 m, so two close objects don't swap tracks over noise.
 
 Tune on the `train` sequences and save `validation` for the final score.
 
-Baseline before Doppler, all 129 training sequences with `default.json`:
-66.3% recall, 1.79 false tracks per frame, 0.43 m mean error, 14.6 frames to
-find an object, 0.195 MOTA.
+Results so far, all 129 training sequences:
+
+| Version           | Recall | False / frame | Id switches | Frames to find | MOTA  |
+|-------------------|--------|---------------|-------------|----------------|-------|
+| 4-of-5, position  | 66.3%  | 1.79          | 10,663      | 14.6           | 0.195 |
+| 5-of-5, position  | 59.7%  | 0.74          | 6,715       | 20.6           | 0.400 |
+| 5-of-5 + Doppler  | 59.1%  | 0.57          | 5,540       | 22.0           | 0.440 |
+| 6-of-7, retuned   | 59.4%  | 0.53          | 4,915       | 22.8           | 0.453 |
+
+With 4-of-5, too much clutter got confirmed and then coasted. 6-of-7 is
+stricter but allows one miss, so objects that flicker still get through. The
+last row also has a tighter match gate and more acceleration noise.
+
+Doppler is only used to correct the velocity. We also tried it for rejecting
+matches and for confirming tracks, but neither added anything on top.
 
 ## Open decisions
 
@@ -579,7 +591,3 @@ find an object, 0.195 MOTA.
    choose deliberately before writing the output format.
 2. **Radial skew correction.** Adopt the Doppler-based correction under
    "Target-motion skew" only if clustering results show the spread matters.
-3. **Track confirmation values.** The approach is settled (see "Tracking"):
-   M-of-N confirmation, then a Doppler consistency check, since M-of-N alone
-   leaves false tracks. The exact M, N and gate size should be tuned on the
-   evaluation's false-track rate and time to confirm.

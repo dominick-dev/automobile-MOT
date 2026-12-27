@@ -1,5 +1,5 @@
-// Pipeline: runs a recorded sequence through every stage, from sensor messages to tracks.
-// Never reads the labels, so run and eval get the same result.
+// Pipeline: runs a recorded sequence through every stage, from sensor messages to tracks
+// Never reads the labels, so run and eval get the same result
 
 #include "rt/pipeline.hpp"
 #include "rt/cluster/clustering.hpp"

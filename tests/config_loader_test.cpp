@@ -21,6 +21,7 @@ constexpr std::string_view kValidMotion = R"({"min_moving_vr": 0.3})";
 constexpr std::string_view kValidCluster = R"({"eps_m": 2.5, "min_pts": 2})";
 constexpr std::string_view kValidTracker =
     R"({"sigma_accel": 2.5, "sigma_pos": 0.3, "sigma_vel_init": 10.0, "gate_threshold": 9.21, )"
+    R"("sigma_doppler": 1.0, "doppler_gate": 9.0, )"
     R"("confirm_hits": 4, "confirm_window": 5, "misses_before_delete": 5})";
 
 // Builds a full config file from one JSON value per section.
@@ -113,6 +114,8 @@ TEST_F(ConfigLoaderTest, LoadsValidConfig)
     EXPECT_DOUBLE_EQ(cfg.tracker_cfg.sigma_pos, 0.3);
     EXPECT_DOUBLE_EQ(cfg.tracker_cfg.sigma_vel_init, 10.0);
     EXPECT_DOUBLE_EQ(cfg.tracker_cfg.gate_threshold, 9.21);
+    EXPECT_DOUBLE_EQ(cfg.tracker_cfg.sigma_doppler, 1.0);
+    EXPECT_DOUBLE_EQ(cfg.tracker_cfg.doppler_gate, 9.0);
     EXPECT_EQ(cfg.tracker_cfg.confirm_hits, 4U);
     EXPECT_EQ(cfg.tracker_cfg.confirm_window, 5U);
     EXPECT_EQ(cfg.tracker_cfg.misses_before_delete, 5U);
@@ -339,6 +342,10 @@ TEST_F(ConfigLoaderTest, ThrowsOnMissingTrackerKeys)
                        "missing required config: TrackerConfig.sigma_vel_init");
     expect_load_throws(write_cfg(make_cfg_replacing(R"("gate_threshold": 9.21, )", "")),
                        "missing required config: TrackerConfig.gate_threshold");
+    expect_load_throws(write_cfg(make_cfg_replacing(R"("sigma_doppler": 1.0, )", "")),
+                       "missing required config: TrackerConfig.sigma_doppler");
+    expect_load_throws(write_cfg(make_cfg_replacing(R"("doppler_gate": 9.0, )", "")),
+                       "missing required config: TrackerConfig.doppler_gate");
     expect_load_throws(write_cfg(make_cfg_replacing(R"("confirm_hits": 4, )", "")),
                        "missing required config: TrackerConfig.confirm_hits");
     expect_load_throws(write_cfg(make_cfg_replacing(R"("confirm_window": 5, )", "")),
@@ -382,6 +389,16 @@ TEST_F(ConfigLoaderTest, GateThresholdMustBeAboveZero)
     expect_load_throws(
         write_cfg(make_cfg_replacing(R"("gate_threshold": 9.21)", R"("gate_threshold": 0)")),
         "out of range parameter: TrackerConfig.gate_threshold=0");
+}
+
+TEST_F(ConfigLoaderTest, DopplerSettingsMustBeAboveZero)
+{
+    expect_load_throws(
+        write_cfg(make_cfg_replacing(R"("sigma_doppler": 1.0)", R"("sigma_doppler": 0)")),
+        "out of range parameter: TrackerConfig.sigma_doppler=0");
+    expect_load_throws(
+        write_cfg(make_cfg_replacing(R"("doppler_gate": 9.0)", R"("doppler_gate": 0)")),
+        "out of range parameter: TrackerConfig.doppler_gate=0");
 }
 
 TEST_F(ConfigLoaderTest, TrackCountsMustBeAtLeastOne)

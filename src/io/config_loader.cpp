@@ -199,6 +199,8 @@ void handle_tracker(const nlohmann::json& section, rt::TrackerConfig& cfg)
                             "sigma_pos",
                             "sigma_vel_init",
                             "gate_threshold",
+                            "sigma_doppler",
+                            "doppler_gate",
                             "confirm_hits",
                             "confirm_window",
                             "misses_before_delete",
@@ -214,9 +216,15 @@ void handle_tracker(const nlohmann::json& section, rt::TrackerConfig& cfg)
     // m/s
     cfg.sigma_vel_init =
         read_double(section, kTrackerSection, "sigma_vel_init", kMinSigma, kNoMaxDouble);
-
+    // squared standard deviations
     cfg.gate_threshold =
         read_double(section, kTrackerSection, "gate_threshold", kMinSigma, kNoMaxDouble);
+    // m/s
+    cfg.sigma_doppler =
+        read_double(section, kTrackerSection, "sigma_doppler", kMinSigma, kNoMaxDouble);
+    // squared standard deviations
+    cfg.doppler_gate =
+        read_double(section, kTrackerSection, "doppler_gate", kMinSigma, kNoMaxDouble);
     // count
     cfg.confirm_hits = read_integer(section, kTrackerSection, "confirm_hits", 1, kNoMaxInteger);
     // count

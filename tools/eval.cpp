@@ -29,6 +29,12 @@ void print_scores(const rt::eval::Scores& scores)
     std::cout << "mean_error: " << rt::eval::mean_error(scores) << "\n";
     std::cout << "mean_frames_to_find: " << rt::eval::mean_frames_to_find(scores) << "\n";
     std::cout << "mota: " << rt::eval::mota(scores) << "\n";
+
+    // the mistakes behind mota
+    std::cout << "missed: " << scores.missed << "\n";
+    std::cout << "false_live: " << scores.false_live << "\n";
+    std::cout << "false_coasting: " << scores.false_coasting << "\n";
+    std::cout << "id_switches: " << scores.id_switches << "\n";
 }
 
 // runs the tracker on one sequence, then scores what it output

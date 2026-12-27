@@ -12,7 +12,7 @@
 namespace
 {
 
-// H: picks the position out of the state, a cluster measures position only
+// H: picks the position out of the state, to compare with a cluster's position
 [[nodiscard]]
 Eigen::Matrix<double, 2, 4> get_measurement_matrix()
 {
@@ -32,6 +32,31 @@ Eigen::Matrix2d get_measurement_noise(double sigma_pos)
 
 namespace rt::kf
 {
+
+// radar only sees speed along the line of sight, so motion across it is left alone
+State update_doppler(const State& s, double vr, const Eigen::Vector2d& line_of_sight,
+                     const TrackerConfig& cfg)
+{
+    // H: the part of the track's velocity that points along the line of sight
+    const Eigen::RowVector4d H{0, 0, line_of_sight[0], line_of_sight[1]};
+    const double R{cfg.sigma_doppler * cfg.sigma_doppler};
+    const double y{vr - (H * s.x)};
+    const double S{H * s.P * H.transpose() + R};
+
+    // radar speeds are sometimes wildly wrong, skip these
+    if ((y * y) / S > cfg.doppler_gate)
+    {
+        return s;
+    }
+
+    const Eigen::Vector4d K{s.P * H.transpose() / S};
+    const Eigen::Matrix4d A{Eigen::Matrix4d::Identity() - (K * H)};
+    return State{
+        .t_s = s.t_s,
+        .x = s.x + (K * y),
+        .P = (A * s.P * A.transpose()) + (K * R * K.transpose()),
+    };
+}
 
 // starts at the cluster's position with zero velocity, zero is only a guess so its sigma is large
 State init(const Eigen::Vector2d& z, double t_s, const TrackerConfig& cfg)

@@ -14,6 +14,14 @@
 namespace
 {
 
+Eigen::Vector2d line_of_sight(const rt::EgoState& ego, const rt::Cluster& cluster)
+{
+    const Eigen::Vector2d cluster_pos{Eigen::Vector2d(cluster.seq_x, cluster.seq_y)};
+    const Eigen::Vector2d car_pos{Eigen::Vector2d(ego.x_seq, ego.y_seq)};
+
+    return (cluster_pos - car_pos).normalized();
+}
+
 Eigen::MatrixXd build_cost(const std::vector<rt::Track>& tracks,
                            const std::vector<rt::Cluster>& clusters, const rt::TrackerConfig& cfg)
 {
@@ -65,6 +73,9 @@ TrackFrame Tracker::process(const ClusterFrame& frame)
         const auto& cluster{frame.clusters[match.col]};
 
         trk.state = kf::update(trk.state, Eigen::Vector2d(cluster.seq_x, cluster.seq_y), cfg_);
+        trk.state =
+            kf::update_doppler(trk.state, cluster.vr_comp,
+                               line_of_sight(frame.ego_state, frame.clusters[match.col]), cfg_);
         trk.hits += 1;
         trk.misses_in_a_row = 0;
     }
@@ -81,10 +92,15 @@ TrackFrame Tracker::process(const ClusterFrame& frame)
     {
         const auto& cluster{frame.clusters[unmatched_col]};
 
+        kf::State state =
+            kf::init(Eigen::Vector2d(cluster.seq_x, cluster.seq_y), frame.frame_time, cfg_);
+
+        state = kf::update_doppler(state, cluster.vr_comp, line_of_sight(frame.ego_state, cluster),
+                                   cfg_);
+
         tracks_.push_back(Track{
             .obj_id = nxt_id_++,
-            .state =
-                kf::init(Eigen::Vector2d(cluster.seq_x, cluster.seq_y), frame.frame_time, cfg_),
+            .state = state,
             .hits = 1,
             .age = 1,
         });

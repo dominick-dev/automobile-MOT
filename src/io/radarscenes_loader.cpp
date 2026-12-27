@@ -1,5 +1,5 @@
 // Source: replays a RadarScenes recording as one time-ordered stream of radar scans and
-// odometry samples, reading raw fields only, never labels. Also loads the sensor mounts.
+// odometry samples, reading raw fields only, never labels. Also loads the sensor mounts
 
 #include "rt/io/loader.hpp"
 #include "rt/types.hpp"
