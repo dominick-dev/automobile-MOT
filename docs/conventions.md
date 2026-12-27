@@ -6,10 +6,6 @@ RadarScenes sequences available locally, using
 `python/analysis/check_conventions.py`. Rerun that script when adding a
 dataset or changing anything below.
 
-This file supersedes earlier informal project notes. Where they disagree
-(timestamps in milliseconds, round-robin frame assembly, tracking in the car
-frame), this file is correct.
-
 ## Quick reference
 
 | Quantity        | Convention                                                        |
@@ -25,13 +21,60 @@ frame), this file is correct.
 | Input           | Replayed in timestamp order as sensor scans and odometry samples; a frame is released once odometry reaches its end |
 | Static/moving   | Moving if \|`vr_comp`\| > 0.3 m/s; static detections are dropped    |
 | Clustering      | DBSCAN per frame on sequence-frame position: eps 2.5 m, min_pts 2 (counting the point itself), no velocity gate |
-| Tracking        | Constant-velocity Kalman filter in the sequence frame, predicted to the frame timestamp; starting values under "Tracking" |
+| Tracking        | Constant-velocity Kalman filter in the sequence frame, predicted to the frame timestamp; settings under "Tracking" |
+
+## Design decisions
+
+The main choices and why we made them. The sections below have the details.
+
+**Pipeline**
+
+- **Track in the sequence frame, not the car frame.** In the car frame,
+  everything appears to swerve when the ego turns, and a constant-velocity
+  model breaks.
+- **Compute positions and compensated Doppler ourselves.** The dataset has
+  both, but a real car wouldn't. We use its values only to check ours.
+- **Replay recordings like live sensors.** Each stage gets one message or
+  frame at a time, so nothing can peek at the future.
+- **75 ms frames.** Each radar scans about every 73.5 ms, so a frame usually
+  holds one scan from each.
+- **Keep labels out of the pipeline.** Only `eval` reads them, through a
+  library the tracker never links to.
+
+**Detections and clusters**
+
+- **Drop anything under 0.3 m/s.** That removes 93% of static points. Going
+  higher starts to lose pedestrians.
+- **Cluster on position only.** Also requiring similar speeds split vehicles
+  apart and barely reduced merging.
+- **Two points make a cluster.** One lets in far too much clutter, and three
+  doubles the objects we miss.
+
+**Tracker**
+
+- **Match all tracks and clusters at once** (Hungarian algorithm). Taking the
+  closest pair first can leave another track with a bad match or none.
+- **Penalize uncertain tracks when matching.** Otherwise a new track with a
+  huge search area can steal a cluster from an established one.
+- **Confirm slowly, at 6-of-7.** At 4-of-5, clutter that got confirmed and then
+  coasted was our biggest source of errors. Being stricter costs some recall
+  and finds objects about 8 frames later.
+- **Use Doppler to correct velocity.** It gives a new track a good speed right
+  away, which cut false tracks by 24%. Also using it to reject matches or
+  confirm tracks added nothing, so we left that out.
+
+**Scoring**
+
+- **Tune on MOTA, but watch recall and delay.** Stricter settings can raise
+  MOTA while finding fewer objects, later.
+- **Leave `validation` alone until the end,** so the final score isn't on
+  sequences we tuned the tracker on. The early motion, clustering and tracker
+  analysis did use all 155 sequences, so it isn't completely unseen.
 
 ## Two frames, two jobs
 
 - **Car frame**: attached to the ego vehicle; moves and rotates with it.
-  Used for raw detection geometry (sensor mounting is defined here) and for
-  output ("where is that object relative to me, now").
+  Used for raw detection geometry, since sensor mounting is defined here.
 - **Sequence frame**: attached to the ground; never moves. Used for all
   tracking state: clustering, prediction, association, and the Kalman filter.
 
@@ -49,8 +92,7 @@ is involved.
 detection (sensor frame: range, azimuth, own timestamp)
   -> car frame       fixed rigid transform from sensor mounting
   -> sequence frame  ego pose interpolated at the detection's own timestamp
-  -> clustering and tracking, in the sequence frame
-  -> car frame       current ego pose, for output only
+  -> clustering, tracking and output, in the sequence frame
 ```
 
 The pipeline computes sequence-frame positions itself from car-frame
@@ -94,9 +136,9 @@ over-ground velocity, with a single unambiguous meaning. (In the car frame,
 velocity expressed in rotating car axes, or velocity relative to the ego.
 These differ whenever the ego turns.)
 
-**Output** transforms each confirmed track's position into the car frame
-using the current frame's ego pose. The velocity reported alongside it is an
-open decision; see the end of this file.
+**Output** is each confirmed track's position and over-ground velocity in this
+frame. Every `TrackFrame` also carries the ego pose, for converting to the car
+frame if needed.
 
 ## Sensor mounting
 
@@ -192,9 +234,9 @@ Sensors miss scans. Across all sequences:
   silent for 1.89 s from t = 85.2 s; `sequence_144`, sensor 3 silent for
   1.88 s from t = 74.5 s. About 25 frames each.
 
-No stage may assume all four sensors contribute to a frame. A track in the
-field of view of a silent sensor receives no detections and must coast rather
-than be deleted.
+No stage may assume all four sensors contribute to a frame. A track seen only
+by a silent sensor has to coast. That covers a few missed scans, but not the
+two long dropouts, where the track is deleted and starts again.
 
 ## Frame construction
 
@@ -284,10 +326,8 @@ while (auto msg = source.next()) {
 }
 ```
 
-**`scenes.json`** is not a pipeline input: it is an index built after
-recording, and `radar_data.h5` already has everything. Use it only as a test
-oracle for scan grouping (confirm whether `radar_indices` is inclusive or
-half-open first) and for camera frames in visualization.
+**`scenes.json`** isn't used. It's an index built after recording, and
+`radar_data.h5` already has everything the pipeline needs.
 
 **Limitation.** The dataset records when each measurement was taken, not when
 it arrived, so replay assumes zero transport delay.
@@ -295,9 +335,8 @@ it arrived, so replay assumes zero transport delay.
 ## Ego pose lookup
 
 Ego pose at any timestamp is linearly interpolated between the two bracketing
-odometry samples. Yaw is interpolated the short way around (via
-`atan2(sin(Δyaw), cos(Δyaw))`), so a wrap near ±π does not produce a spurious
-full rotation.
+odometry samples. Yaw is interpolated the short way around, so a wrap near ±π
+does not produce a spurious full rotation.
 
 **Verification**: interpolation reproduces the dataset's `x_seq`/`y_seq` to
 1.2 mm median. Nearest-sample lookup is worse in every moving sequence
@@ -320,7 +359,8 @@ This is partly correctable. Each detection's `vr_compensated` is the object's
 velocity along the line of sight, so each point can be moved along its line of
 sight by `vr_compensated × (t_frame − t_detection)`. That removes the radial
 part of the spread, which dominates for objects ahead or behind; only the
-tangential part remains. Deferred until clustering is measured without it.
+tangential part remains. We don't do this, since the clustering distance of
+2.5 m already covers the spread at 30 m/s.
 
 ## Static/moving split
 
@@ -404,10 +444,11 @@ points land in one cluster and **missed** if all are noise.
 
 ## Tracking
 
-Starting values for the tracker, from `python/analysis/tracker_analysis.py` on
-all 155 sequences. It rebuilds the pipeline's clusters in Python with the
-same settings, matching the C++ output to within 0.1 percentage points. Labels
-are used there only to score. The evaluation tunes these values.
+The starting values came from `python/analysis/tracker_analysis.py` on all 155
+sequences, and the results below are from it. It rebuilds the pipeline's
+clusters in Python, matching the C++ output to within 0.1 percentage points,
+and uses labels only to score. The values were then tuned with `eval` (see
+"Scoring").
 
 An average frame has 8.5 clusters: 5.6 hold only leaked static points and 2.9
 hold a real object. The tracker's main job is not confirming the false ones.
@@ -422,7 +463,7 @@ radius R1 around a constant-velocity prediction after.
 | Rule (R1 = 2 m) | Real starts confirmed | False starts confirmed | False confirmations / frame | Real: frames to confirm p50 / p90 |
 |-----------------|-----------------------|------------------------|-----------------------------|-----------------------------------|
 | 3-of-5          | 83%                   | 27%                    | 1.53                        | 2 / 3                             |
-| **4-of-5**      | **73%**               | **11%**                | **0.59**                    | **3 / 4**                         |
+| 4-of-5          | 73%                   | 11%                    | 0.59                        | 3 / 4                             |
 | 5-of-6          | 68%                   | 6%                     | 0.36                        | 4 / 5                             |
 
 - **M-of-N alone can't remove false tracks.** Clutter is dense enough for a
@@ -436,8 +477,9 @@ radius R1 around a constant-velocity prediction after.
   tracks made-up speeds (median 13.6 m/s vs 5.7 real), so "drop stationary
   tracks" fails. The gap between predicted and measured Doppler is 2.0 m/s
   median for real tracks and 6.5 m/s for false ones.
-- The crude tracks have fixed gates and no competition for clusters, so
-  compare rules against each other; a Kalman filter should do better.
+- The crude tracks have fixed gates and no competition for clusters, so these
+  numbers only compare rules with each other. We started at 4-of-5, and
+  tuning the real tracker moved it to 6-of-7.
 
 ### Coasting and deletion
 
@@ -447,10 +489,9 @@ radius R1 around a constant-velocity prediction after.
 | two-wheeler | 4                    | 12.8%                   | 2.6%            |
 | pedestrian  | 7                    | 16.7%                   | 8.3%            |
 
-Deleting after about 5 missed frames (375 ms) covers 99% of vehicle gaps.
-Objects clustered in fewer than M frames can never be confirmed: a recall
-ceiling set by clustering, so evaluation should also report recall against
-trackable objects.
+A track is deleted on its 6th miss in a row, so it can coast for 5 frames
+(375 ms). That covers 99% of vehicle gaps. Objects clustered in fewer than M
+frames can never be confirmed, so clustering limits how high recall can go.
 
 ### Noise
 
@@ -479,7 +520,9 @@ radial is along the line of sight from the ego, tangential across it.
   timestamp, 0.5 m of travel at p99, so tracks are predicted to the frame
   timestamp.
 
-### Starting values
+### Settings
+
+The values in `config/default.json`:
 
 | Setting      | Value                                                              |
 |--------------|--------------------------------------------------------------------|
@@ -522,8 +565,8 @@ processing each sensor scan as it arrives with asynchronous filter updates.
   have raw `vr` of the wrong sign, and with the ego above 5 m/s about 5% read
   above 1.5 m/s after compensation. Mislabels or multipath, evaluation should
   expect them (see "Static/moving split").
-- **Missing sequences.** Sequences 5 and 68 are absent locally. Confirm
-  against the dataset's published sequence count.
+- **Missing sequences.** Radar data for sequences 5, 68 and 158 is missing
+  locally, leaving 155 of the 158 published.
 
 ## Run mode vs. eval mode
 
@@ -531,11 +574,11 @@ RadarScenes' label fields (`track_id`, `uuid`, `label_id`) are ground truth,
 produced offline with camera footage and future frames, so a causal tracker
 cannot use them. `label_id` 11 is the static-environment class.
 
-- **Run mode** loads a `Detection` struct with no label fields. HDF5 never
-  copies those bytes into the process, which makes the separation structural
-  rather than a filter that could be bypassed.
-- **Eval mode** loads a separate struct that includes them, used only in
-  `src/eval` to build the ground truth and score tracks against it.
+- **Run mode** reads detections into `Measurement`, which has no label fields.
+  HDF5 never copies those bytes into the process, which makes the separation
+  structural rather than a filter that could be bypassed.
+- **Eval mode** runs the same pipeline, then reads the labels separately in
+  `src/eval` to build the ground truth and score the tracks.
 
 ### Ground truth
 
@@ -582,12 +625,3 @@ last row also has a tighter match gate and more acceleration noise.
 
 Doppler is only used to correct the velocity. We also tried it for rejecting
 matches and for confirming tracks, but neither added anything on top.
-
-## Open decisions
-
-1. **Output velocity.** Report either the object's over-ground velocity
-   rotated into car axes ("that car is doing 20 m/s") or its velocity
-   relative to the ego ("that car is closing at 2 m/s"). Both are legitimate;
-   choose deliberately before writing the output format.
-2. **Radial skew correction.** Adopt the Doppler-based correction under
-   "Target-motion skew" only if clustering results show the spread matters.

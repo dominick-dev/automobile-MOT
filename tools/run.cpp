@@ -1,16 +1,20 @@
-// Command-line entry point: resolves a RadarScenes sequence and runs it through the pipeline
-// Usage: run <sequence> <config>
+// Command-line entry point: runs a RadarScenes sequence and can save its tracks to a file
+// Usage: run <sequence> <config> [output.csv]
 
 #include "rt/configs.hpp"
 #include "rt/io/config_loader.hpp"
 #include "rt/io/loader.hpp"
+#include "rt/io/track_writer.hpp"
 #include "rt/pipeline.hpp"
 
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <optional>
+#include <set>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -65,14 +69,14 @@ std::optional<fs::path> resolve_config(const std::string& arg)
 
 int run(int argc, char** argv)
 {
-    // TODO: extend this to also take an "-all" flag, processes all available sequences
     // arg check
     if (argc < 3)
     {
-        std::cerr << "usage: run <sequence> <config>\n"
+        std::cerr << "usage: run <sequence> <config> [output.csv]\n"
                      " <sequence> is a sequence directory, or a name like sequence_1\n"
                      "looked up under $RT_DATA_DIR\n"
-                     " <config> is a specific json file\n";
+                     " <config> is a specific json file\n"
+                     " [output.csv] is where to save the tracks, optional\n";
 
         return 1;
     }
@@ -133,20 +137,44 @@ int run(int argc, char** argv)
         return 1;
     }
 
-    std::cout << "Read cfg is: " << std::to_string(cfg.cluster_cfg.min_pts) << "\n";
-
     // load sensors.json into memory
     const auto sensors = rt::load_sensor_data(sensors_path);
-    std::cout << "sensors loaded!" << "\n";
 
     const rt::RunInfo info = rt::pipeline(h5_path, sensors, cfg);
 
-    for (const auto& frame : info.frames)
+    if (argc > 3)
     {
-        std::cout << "frame_idx: " << frame.frame_idx << "\n";
+        std::ofstream out_file(argv[3]);
+
+        if (!out_file)
+        {
+            std::cerr << "could not open output file: " << argv[3] << "\n";
+
+            return 1;
+        }
+
+        rt::write_tracks(out_file, info.frames);
+        out_file.close();
+
+        if (!out_file)
+        {
+            std::cerr << "failed writing output file: " << argv[3] << "\n";
+            return 1;
+        }
     }
 
+    std::set<std::int64_t> track_ids;
+    for (const auto& frame : info.frames)
+    {
+        for (const auto& obj : frame.tracked_objs)
+        {
+            track_ids.insert(obj.obj_id);
+        }
+    }
+
+    std::cout << "frames: " << info.frames.size() << "\n";
     std::cout << "dropped frames: " << info.dropped_frames << "\n";
+    std::cout << "tracks: " << track_ids.size() << "\n";
 
     return 0;
 }
