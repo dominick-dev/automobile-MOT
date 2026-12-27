@@ -42,6 +42,9 @@ constexpr rt::TrackerConfig kDefaultCfg{
     .sigma_pos = 0.3,
     .sigma_vel_init = 10.0,
     .gate_threshold = 9.21,
+    // so noisy that radar speed changes nothing, it's tested in doppler_test.cpp
+    .sigma_doppler = 1e6,
+    .doppler_gate = 9.0,
     .confirm_hits = 4,
     .confirm_window = 5,
     .misses_before_delete = 5,

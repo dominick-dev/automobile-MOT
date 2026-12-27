@@ -15,9 +15,12 @@ struct TrackerConfig
     // standard deviation of a new track's velocity, which starts at 0, in m/s
     // larger lets the first few measurements set the velocity faster
     double sigma_vel_init{};
-
     // largest kf::gate_distance at which a track and cluster can be matched
     double gate_threshold{};
+    // standard deviation of a cluster's radar speed, in m/s
+    double sigma_doppler{};
+    // a radar speed further off than this is ignored, in squared standard deviations (9 is 3 sigma)
+    double doppler_gate{};
     // hits needed to qualify a new track
     std::size_t confirm_hits{};
     // frames to get them in
