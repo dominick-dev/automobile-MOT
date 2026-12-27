@@ -154,6 +154,13 @@ int run(int argc, char** argv)
         }
 
         rt::write_tracks(out_file, info.frames);
+        out_file.close();
+
+        if (!out_file)
+        {
+            std::cerr << "failed writing output file: " << argv[3] << "\n";
+            return 1;
+        }
     }
 
     std::set<std::int64_t> track_ids;
