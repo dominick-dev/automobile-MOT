@@ -7,9 +7,9 @@ Run the tracker first to get a CSV of tracks, then pass it to this script:
 
 What's in the picture:
   white box      our car, always facing right
-  grey dots      radar points that aren't moving, like walls and kerbs
+  grey dots      radar points that aren't moving, like walls and curbs
   white dots     radar points that are moving
-  colored dots  tracks, with an id, a trail, and an arrow to where they'd be in 1 second
+  colored dots   tracks, with an id, a trail, and an arrow to where they'd be in 1 second
   hollow dots    tracks that had no match this frame, so the position is a prediction
 """
 
@@ -30,7 +30,7 @@ from PIL import Image
 REPO = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("RT_DATA_DIR", REPO / "data/RadarScenes/data"))
 
-# These two have to match the tracker
+# Must match c++ configs that generated the csv, namely MIN_MOVING_VR
 FRAME_US = 75_000    # length of a frame, microseconds
 MIN_MOVING_VR = 0.3  # slowest speed that counts as moving, m/s
 
@@ -57,8 +57,8 @@ TRACK_COLORS = [
 # ---------- loading ----------
 
 
+"""Returns {frame number: [tracks in that frame]}."""
 def load_tracks(csv_path):
-    """Returns {frame number: [tracks in that frame]}."""
     tracks = defaultdict(list)
 
     with open(csv_path) as f:
@@ -73,9 +73,8 @@ def load_tracks(csv_path):
 
     return tracks
 
-
+"""The radar points and the car's path from one sequence."""
 class Recording:
-    """The radar points and the car's path from one sequence."""
 
     def __init__(self, sequence):
         with h5py.File(DATA / sequence / "radar_data.h5", "r") as f:
@@ -97,8 +96,8 @@ class Recording:
 
         self.last_frame = int(self.point_frames.max())
 
+    """Where the car is in the middle of a frame, and which way it's facing."""
     def car_pose(self, frame):
-        """Where the car is in the middle of a frame, and which way it's facing."""
         time = (frame + 0.5) * FRAME_US
         x = np.interp(time, self.car_times, self.car_x)
         y = np.interp(time, self.car_times, self.car_y)
@@ -109,8 +108,8 @@ class Recording:
 # ---------- drawing ----------
 
 
+"""Turns world positions into positions as seen from the car."""
 class CarView:
-    """Turns world positions into positions as seen from the car."""
 
     def __init__(self, car_position, yaw):
         self.car_position = car_position
@@ -160,8 +159,8 @@ def draw_car(ax):
     ax.add_patch(plt.Rectangle((-1, -0.95), 4.8, 1.9, color="white", zorder=5))
 
 
+"""Where a track has been over the last couple of seconds."""
 def recent_path(track_id, frame, tracks):
-    """Where a track has been over the last couple of seconds."""
     path = []
     for past_frame in range(frame - TRAIL_FRAMES, frame + 1):
         for track in tracks.get(past_frame, []):
@@ -190,14 +189,17 @@ def draw_track(ax, track, path, color, view):
 def draw_frame(ax, frame, recording, tracks, track_colors):
     view = CarView(*recording.car_pose(frame))
 
+    # setup frame
     ax.clear()
     ax.set(xlim=(BEHIND, AHEAD), ylim=(RIGHT, LEFT))
     ax.axis("off")
 
+    # draw non-track objects
     draw_distance_rings(ax)
     draw_radar_points(ax, frame, recording, view)
     draw_car(ax)
 
+    # time to draw tracks
     for track in tracks[frame]:
         if not on_screen(view.positions(track["position"])):
             continue
@@ -207,6 +209,7 @@ def draw_frame(ax, frame, recording, tracks, track_colors):
         if track_id not in track_colors:
             track_colors[track_id] = TRACK_COLORS[len(track_colors) % len(TRACK_COLORS)]
 
+        # get path history, then draw the track
         path = recent_path(track_id, frame, tracks)
         draw_track(ax, track, path, track_colors[track_id], view)
 
@@ -218,8 +221,8 @@ def draw_frame(ax, frame, recording, tracks, track_colors):
 # ---------- saving ----------
 
 
+"""Puts images on top of each other to make one tall image."""
 def stack(images):
-    """Puts images on top of each other to make one tall image."""
     width = images[0].width
     tall = Image.new("RGB", (width, sum(image.height for image in images)))
 
@@ -230,12 +233,11 @@ def stack(images):
 
     return tall
 
-
+"""
+Picks the 128 colors to use for the whole GIF.
+If each image picked its own, the track colors would flicker.
+"""
 def pick_palette(images):
-    """Picks the 128 colors to use for the whole GIF.
-
-    If each image picked its own, the track colors would flicker.
-    """
     every_few = max(1, len(images) // 8)
     samples = images[::every_few]
 
@@ -264,18 +266,22 @@ def parse_args():
 
 
 def main():
+    # parse args and capture data to draw
     args = parse_args()
     tracks = load_tracks(args.tracks)
     recording = Recording(args.sequence)
 
+    # create figure
     fig = plt.figure(figsize=(WIDTH_PX / 100, HEIGHT_PX / 100), dpi=100, facecolor=BACKGROUND)
     ax = fig.add_axes((0, 0, 1, 1))  # fill the whole picture, no margins
 
+    # determine fames that we'll include in the gif
     first = int(args.start * 1e6 / FRAME_US)
     last = first + int(args.seconds * 1e6 / FRAME_US)
     # the tracker drops the last few frames, so stop before them
     last = min(last, recording.last_frame - 3)
 
+    # draw gif frame by frame
     images = []
     track_colors = {}
     for frame in range(first, last, args.step):
@@ -291,6 +297,7 @@ def main():
     ms_per_image = round(args.step * FRAME_US / 10_000) * 10
     save_gif(images, args.output, ms_per_image)
 
+    # print size to the user
     size_mb = Path(args.output).stat().st_size / 1e6
     print(f"wrote {args.output}: {len(images)} frames, {size_mb:.1f} MB")
 
