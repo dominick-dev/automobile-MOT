@@ -96,6 +96,16 @@ pip install -r python/requirements.txt
 python python/make_gif.py sequence_129 tracks.csv docs/demo.gif --start 78
 ```
 
+## AI Usage
+
+This is a personal project built to deepen my understanding of the radar MOT pipeline and improve my C++ skills, so I avoided using AI anywhere it would get in the way of actually learning the material, writing the C++ tracker by hand while letting AI handle most of the supporting Python scripts. That said, I tried to treat it like a fellow developer: someone to bounce high-level design ideas off of, review my PRs before merging, and talk through low-level, hard-to-find bugs with. And just as I used it to check my work, I did the same for it, making sure I actually understood and agreed with its conclusions and the logic it suggested.
+
+- **Exploratory Analysis:** A big part of this project happened before a single line of C++ was written. The RadarScenes website has good documentation, but I needed to dig much deeper into the dataset before designing the tracker. I used AI to check my own analysis and build on it so I had a solid understanding of the data before making design decisions that depended on it.
+- **High-Level Design:** I came up with my own design plan for each part of the pipeline and went back and forth with the AI on it, adopting some of its ideas and rejecting others. It took a while to iron out, but doing that upfront is the main reason I was able to move quickly once I started coding and always knew what to tackle next.
+- **Unit Tests:** Each stage was developed with TDD, and AI helped write many of the unit tests. Having concrete, well-written tests to code against helped me move faster and gave me clearer direction. Any tests I didn't write myself were reviewed line by line to make sure they actually tested the right behavior.
+- **Code Review:** One of the first PRs in this repo set up a Claude review hook whenever a new PR is opened. On a solo project, this was great for catching bugs early and picking up idiomatic C++ practices. I also co-wrote [REVIEW.md](REVIEW.md) and [docs/conventions.md](docs/conventions.md) with it to keep the reviews focused and grounded.
+- **Config Testing:** The tracker has a lot of runtime config parameters, and tuning them meant running a ton of experiments and comparing outputs. AI was a huge time saver here for running different configs and reporting the results back for me to analyze.
+
 ## License
 
 The code is [MIT](LICENSE). The GIFs are made from the RadarScenes dataset by Schumann et al., so they're shared under its license, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
